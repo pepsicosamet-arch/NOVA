@@ -51,6 +51,49 @@ GEMINI_STT = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flas
 # (anahtar, model) -> bu saate kadar deneme. Uygulama açık kaldıkça hatırlanır.
 _COOL: dict = {}
 _BAD_KEYS: set = set()
+_NO_THINK_CFG: set = set()          # thinkingConfig'i kabul etmeyen modeller
+
+# Bağlantıyı açık tut: her soruda yeniden TLS el sıkışması yapılmasın (her istekte ~0,2-0,5 sn kazanç)
+_HTTP = requests.Session()
+
+# "minimal" düşünmeyi destekleyen modeller; diğer 3.x+ modellerde en düşük seviye "low"
+_MINIMAL_THINK = ("gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3-flash", "gemini-3.1-flash-lite")
+
+
+def _thinking(model: str):
+    """Sesli asistan için hız önemli: modelin düşünme süresini en aza indir."""
+    if model in _NO_THINK_CFG:
+        return None
+    if "2.5-flash" in model:
+        return {"thinkingBudget": 0}
+    if model.startswith(_MINIMAL_THINK) or "lite" in model:
+        return {"thinkingLevel": "minimal"}
+    if re.match(r"gemini-(\d+)", model) and int(re.match(r"gemini-(\d+)", model).group(1)) >= 3:
+        return {"thinkingLevel": "low"}
+    if "latest" in model:
+        return {"thinkingLevel": "low"}
+    return None
+
+
+# Yalnızca güncel bilgi gerektiren sorularda Google'da ara (arama yanıtı 1-3 sn geciktirir)
+_FRESH = re.compile(
+    r"\b(bugün|bu ?gün|dün|yarın|şu an|şimdi|son dakika|güncel|en son|son \w+|haber\w*|gündem|"
+    r"fiyat\w*|kaç para|kaç lira|döviz|dolar|euro|avro|altın|borsa|bitcoin|maç\w*|skor\w*|kazandı|kim kazan\w*|seçim\w*|"
+    r"puan durumu|lig\w*|hava durumu|deprem\w*|vizyon\w*|çıktı mı|ne zaman çık\w*|yeni çıkan|"
+    r"20[2-9]\d|kimdir|kim oldu|başkan\w*|bakan\w*|ceo|vefat|öldü mü|yaşıyor mu|açık mı|"
+    r"search|latest|today|news|price)\b", re.I)
+
+
+def needs_search(text: str) -> bool:
+    return bool(_FRESH.search(text or ""))
+
+
+def keep_warm():
+    """Gemini bağlantısını arada bir tazele; ilk soru da hızlı gitsin."""
+    try:
+        _HTTP.head("https://generativelanguage.googleapis.com/", timeout=4)
+    except Exception:
+        pass
 
 
 def _reset_time() -> float:
@@ -198,7 +241,7 @@ class Brain:
             "contents": contents,
             "generationConfig": {"temperature": 0.7, "maxOutputTokens": 900},
         }
-        search = bool(self.s.get("web_search")) and not image_png
+        search = bool(self.s.get("web_search")) and not image_png and needs_search(text)
         data = self._gemini_run(body, self._gemini_models(), search)
         try:
             parts = data["candidates"][0]["content"]["parts"]
@@ -231,20 +274,25 @@ class Brain:
                     b = dict(body)
                     gc = dict(body.get("generationConfig") or {})
                     gc.pop("thinkingConfig", None)
-                    if "2.5-flash" in model:
-                        gc["thinkingConfig"] = {"thinkingBudget": 0}       # hız için
+                    think = _thinking(model)
+                    if think:
+                        gc["thinkingConfig"] = think                    # hız için: az düşün
                     b["generationConfig"] = gc
                     if search and time.time() > getattr(self, "no_search_until", 0):
                         b["tools"] = [{"google_search": {}}]
                     try:
-                        r = requests.post(GEMINI_URL.format(model=model), json=b, timeout=TIMEOUT,
-                                          headers={"x-goog-api-key": key})
+                        r = _HTTP.post(GEMINI_URL.format(model=model), json=b, timeout=TIMEOUT,
+                                       headers={"x-goog-api-key": key})
                     except requests.RequestException:
                         raise BrainError("İnternete ulaşamadım. Bağlantını kontrol eder misin?")
                     if r.status_code == 200:
                         if model != chosen:
                             log.info("Gemini: %s yerine %s modeli yanıt verdi", chosen, model)
                         return r.json()
+                    if r.status_code == 400 and "thinkingConfig" in gc and re.search(r"think", r.text, re.I):
+                        log.info("%s düşünme ayarını kabul etmedi; ayarsız deneniyor", model)
+                        _NO_THINK_CFG.add(model)
+                        continue
                     if "tools" in b and r.status_code in (400, 429):
                         # Google Arama aracının ayrı (ve düşük) kotası var: 1 saat aramasız çalış
                         log.warning("Gemini %s (arama aracıyla); aramasız deneniyor", r.status_code)

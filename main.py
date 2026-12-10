@@ -155,6 +155,7 @@ class Nova:
     # ---------------- başlangıç ----------------
     def start(self):
         self.listener.start()
+        threading.Thread(target=self._keep_warm, daemon=True, name="nova-warm").start()
         if self.settings.get("continuous"):
             self.listener.enabled.set()
         threading.Thread(target=self._stats_loop, daemon=True).start()
@@ -175,6 +176,14 @@ class Nova:
             self.say(f"Merhaba{' ' + name if name else ''}. {chip['greeting']}")
 
     # ---------------- ses girişi ----------------
+    def _keep_warm(self):
+        """Google konuşma tanıma ve Gemini bağlantılarını açık tut: komutlar beklemeden işlensin."""
+        from novaapp import listener as _lst, brain as _br
+        while True:
+            _lst.warm_up()
+            _br.keep_warm()
+            time.sleep(50)
+
     def _on_level(self, level):
         self.emit("level", value=round(level, 3))
 

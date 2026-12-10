@@ -15,7 +15,7 @@ log = logging.getLogger("nova.listener")
 RATE = 16000
 BLOCK = 480                # 30 ms
 PREROLL = 10               # konuşmadan önceki 300 ms
-END_SILENCE = 27           # ~0.8 sn sessizlik = cümle bitti
+END_SILENCE = 20           # ~0.6 sn sessizlik = cümle bitti
 MAX_BLOCKS = 500           # en fazla 15 sn
 MIN_BLOCKS = 12            # 360 ms'den kısa sesleri at
 
@@ -97,8 +97,13 @@ class Listener(threading.Thread):
                         self.on_level(0.0)
                     continue
                 loud = 0
-                noise = rms if noise is None else (noise * 0.97 + rms * 0.03 if not speaking else noise)
-                thr = max(260.0, noise * 2.8) / max(0.3, float(self.sensitivity() or 1.0))
+                thr = max(260.0, (noise or rms) * 2.8) / max(0.3, float(self.sensitivity() or 1.0))
+                # Ortam gürültüsünü yalnızca sessiz anlardan öğren: konuşmanın başı gürültü sanılıp
+                # eşik yükselmesin (yoksa ses geç algılanır ve cümlenin bittiği geç anlaşılır)
+                if noise is None:
+                    noise = rms
+                elif not speaking and rms < thr:
+                    noise = noise * 0.97 + rms * 0.03
 
                 tick += 1
                 if tick % 3 == 0:
@@ -120,7 +125,25 @@ class Listener(threading.Thread):
                         pre.clear()
 
 
-GOOGLE_URL = "http://www.google.com/speech-api/v2/recognize"
+GOOGLE_URL = "https://www.google.com/speech-api/v2/recognize"
+_HTTP = None
+
+
+def _session():
+    """Bağlantıyı açık tut: her cümlede yeniden bağlantı kurulmasın."""
+    global _HTTP
+    if _HTTP is None:
+        import requests
+        _HTTP = requests.Session()
+    return _HTTP
+
+
+def warm_up():
+    """Açılışta Google'a bağlantıyı önceden kur ki ilk komut da hızlı tanınsın."""
+    try:
+        _session().head("https://www.google.com/", timeout=4)
+    except Exception:
+        pass
 GOOGLE_KEY = "AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw"  # Chromium'un herkese açık konuşma anahtarı
 
 
@@ -142,10 +165,9 @@ def _flac(pcm: bytes) -> bytes | None:
 
 def google_free(pcm: bytes, language: str) -> str:
     """Google'ın ücretsiz konuşma tanıması. Ek program gerektirmez."""
-    import requests
     flac = _flac(pcm)
     data, ctype = (flac, f"audio/x-flac; rate={RATE}") if flac else (pcm, f"audio/l16; rate={RATE}")
-    r = requests.post(GOOGLE_URL, data=data, timeout=12, headers={"Content-Type": ctype},
+    r = _session().post(GOOGLE_URL, data=data, timeout=8, headers={"Content-Type": ctype},
                       params={"client": "chromium", "lang": language, "key": GOOGLE_KEY, "output": "json"})
     r.raise_for_status()
     for line in r.text.splitlines():

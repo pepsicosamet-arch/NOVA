@@ -232,10 +232,24 @@ function quotaInfo(bodyText) {
   }
   return perDay ? { kind: "day", delay: null } : { kind: "minute", delay: delay == null ? 30 : delay };
 }
+/* Sesli asistan için hız önemli: modelin düşünme süresini en aza indir. */
+const noThinkCfg = new Set();
+function thinking(model) {
+  if (noThinkCfg.has(model)) return null;
+  if (/2\.5-flash/.test(model)) return { thinkingBudget: 0 };
+  if (/^gemini-(3\.6-flash|3\.5-flash-lite|3-flash|3\.1-flash-lite)/.test(model) || /lite/.test(model)) return { thinkingLevel: "minimal" };
+  const v = model.match(/^gemini-(\d+)/);
+  if ((v && +v[1] >= 3) || /latest/.test(model)) return { thinkingLevel: "low" };
+  return null;
+}
+/* Yalnızca güncel bilgi gereken sorularda Google'da ara (arama yanıtı 1-3 sn geciktirir). */
+const FRESH = /(^|[^\p{L}])(bugün|dün|yarın|şu an|şimdi|son dakika|güncel|en son|son \p{L}+|haber\p{L}*|gündem|fiyat\p{L}*|kaç para|kaç lira|döviz|dolar|euro|avro|altın|borsa|bitcoin|maç\p{L}*|skor\p{L}*|kazandı|kim kazan\p{L}*|seçim\p{L}*|puan durumu|hava durumu|deprem\p{L}*|vizyon\p{L}*|çıktı mı|yeni çıkan|20[2-9]\d|kimdir|kim oldu|başkan\p{L}*|bakan\p{L}*|vefat|öldü mü|yaşıyor mu|açık mı|latest|today|news|price)(?![\p{L}])/iu;
+const needsSearch = t => FRESH.test(t || "");
 async function geminiCall(model, body, tools, key) {
   const b = Object.assign({}, body);
   if (tools) b.tools = [{ google_search: {} }];
-  if (/2\.5-flash/.test(model)) b.generationConfig = Object.assign({}, b.generationConfig, { thinkingConfig: { thinkingBudget: 0 } });
+  const th = thinking(model);
+  if (th) b.generationConfig = Object.assign({}, b.generationConfig, { thinkingConfig: th });
   return http(`${GURL}/${encodeURIComponent(model)}:generateContent`,
     { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key || gKeys()[0] }, body: JSON.stringify(b) });
 }
@@ -263,7 +277,7 @@ async function gemini(text) {
       if (gone || badKeys.has(key)) continue;
       const ck = key + "|" + model;
       if ((gCool[ck] || 0) > Date.now()) { waits.push(gCool[ck]); last = 429; continue; }
-      let tools = Date.now() > noSearchUntil;
+      let tools = Date.now() > noSearchUntil && needsSearch(text);
       for (let k = 0; k < 3; k++) {
         const r = await geminiCall(model, body, tools, key); last = r.status;
         if (r.status === 200) {
@@ -273,6 +287,7 @@ async function gemini(text) {
           return out;                                                   // seçili modeli değiştirme: kota yarın yenilenir
         }
         if (r.status === 0) { console.warn("ağ:", r.body); throw new Error(netMsg(r.body)); }
+        if (r.status === 400 && /think/i.test(r.body) && thinking(model)) { noThinkCfg.add(model); continue; }   // düşünme ayarı desteklenmiyor
         if (r.status === 401 || r.status === 403 || r.status === 400 && /API[_ ]?key/i.test(r.body)) { badKeys.add(key); break; }
         if (tools && (r.status === 429 || r.status === 400 || r.status >= 500)) {   // arama aracı yükü/kotası: aramasız dene
           if (r.status === 429) noSearchUntil = Date.now() + 3600e3;
