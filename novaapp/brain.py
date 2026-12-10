@@ -4,6 +4,7 @@ Yalnızca REST kullanılır; ek SDK gerekmez. Görsel (ekran) anlama da destekle
 """
 
 import base64
+import json
 import datetime as dt
 import logging
 import re
@@ -13,6 +14,7 @@ from collections import deque
 import requests
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GEMINI_STREAM_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 TIMEOUT = 60
 MAX_TURNS = 12
@@ -152,7 +154,7 @@ class Brain:
 
     # ---------- ortak ----------
     def system_prompt(self):
-        from . import chips
+        from . import chips, memory
         chip = chips.get(self.s)
         name = self.s.get("user_name") or ""
         who = f"Kullanıcının adı {name}. " if name else ""
@@ -161,6 +163,7 @@ class Brain:
             f"masaüstü asistanısın. {chip['persona']} "
             "Seni kim yaptı diye sorulursa 'Beni Samet Şahin geliştirdi' de. "
             f"{who}Şu an: {turkish_now()}. "
+            f"{memory.prompt_block(self.s)}"
             "Yanıtların sesli okunacak: kısa, doğal ve sıcak konuş; genelde 1-3 cümle. "
             "Kullanıcı ayrıntı isterse daha uzun anlatabilirsin. "
             "Madde işareti, başlık, emoji ya da markdown kullanma. "
@@ -190,31 +193,47 @@ class Brain:
         return bool(self.available())
 
     def ask(self, text: str, image_png: bytes | None = None) -> str:
+        return "".join(self.ask_stream(text, image_png)).strip() or "Bunu yanıtlayamadım, bir daha söyler misin?"
+
+    def ask_stream(self, text: str, image_png: bytes | None = None):
+        """Yanıtı parça parça verir: Gemini yazdıkça NOVA konuşmaya başlayabilsin.
+        Bir beyin hiç yanıt veremezse sıradakine geçilir (yanıt başladıktan sonra geçilmez)."""
         order = self.available()
         if not order:
             raise BrainError("Beyin ayarlanmamış. Ayarlar'dan Gemini, ChatGPT ya da kendi yapay zekanı bağla.")
-        last, errors = None, []
+        errors = []
         for p in order:
             try:
                 if p == "gemini":
-                    reply = self._gemini(text, image_png)
+                    pieces = self._gemini_stream(text, image_png)
+                    first = next(pieces, None)                 # ilk parça gelene kadar hatalar burada çıkar
+                    if first is None:
+                        raise BrainError("Gemini boş yanıt döndü.")
+                    stream = _chain(first, pieces)
                 elif p == "openai":
-                    reply = self._chat(OPENAI_URL, self.s.get("openai_key"),
-                                       self.s.get("openai_model") or "gpt-4o-mini", text, image_png, "ChatGPT")
+                    stream = iter([self._chat(OPENAI_URL, self.s.get("openai_key"),
+                                              self.s.get("openai_model") or "gpt-4o-mini", text, image_png, "ChatGPT")])
                 else:
                     url = self.s.get("custom_url").rstrip("/") + "/chat/completions"
-                    reply = self._chat(url, self.s.get("custom_key"), self.s.get("custom_model"),
-                                       text, image_png, "Kendi yapay zekan")
-                reply = speakable(reply) or "Bunu yanıtlayamadım, bir daha söyler misin?"
-                self.history.append(("user", text if image_png is None else f"[ekran görüntüsü] {text}"))
-                self.history.append(("assistant", reply))
-                self.history = self.history[-MAX_TURNS * 2:]
-                return reply
+                    stream = iter([self._chat(url, self.s.get("custom_key"), self.s.get("custom_model"),
+                                              text, image_png, "Kendi yapay zekan")])
             except BrainError as e:
                 log.warning("%s çalışmadı: %s", NAMES[p], e)
-                last = e
                 errors.append(e)
-        raise errors[0] if errors else last
+                continue
+            full = []
+            try:
+                for piece in stream:
+                    full.append(piece)
+                    yield piece
+            finally:
+                reply = speakable("".join(full))
+                if reply:
+                    self.history.append(("user", text if image_png is None else f"[ekran görüntüsü] {text}"))
+                    self.history.append(("assistant", reply))
+                    self.history = self.history[-MAX_TURNS * 2:]
+            return
+        raise errors[0]
 
     # ---------- Gemini ----------
     def _gemini_keys(self):
@@ -229,7 +248,7 @@ class Brain:
                 out.append(m)
         return out
 
-    def _gemini(self, text, image_png=None):
+    def _gemini_body(self, text, image_png=None):
         contents = [{"role": "user" if r == "user" else "model", "parts": [{"text": t}]}
                     for r, t in self.history]
         parts = [{"text": text}]
@@ -242,6 +261,37 @@ class Brain:
             "generationConfig": {"temperature": 0.7, "maxOutputTokens": 900},
         }
         search = bool(self.s.get("web_search")) and not image_png and needs_search(text)
+        return body, search
+
+    def _gemini_stream(self, text, image_png=None):
+        """Gemini yanıtını yazıldıkça (SSE akışı) parça parça verir."""
+        body, search = self._gemini_body(text, image_png)
+        r = self._gemini_run(body, self._gemini_models(), search, stream=True)
+        got = False
+        try:
+            r.encoding = "utf-8"
+            for line in r.iter_lines(decode_unicode=True):
+                if not line or not line.startswith("data:"):
+                    continue
+                try:
+                    d = json.loads(line[5:].strip())
+                except ValueError:
+                    continue
+                for c in d.get("candidates") or []:
+                    for part in (c.get("content") or {}).get("parts") or []:
+                        if part.get("text") and not part.get("thought"):
+                            got = True
+                            yield part["text"]
+                if not got and (d.get("promptFeedback") or {}).get("blockReason"):
+                    raise BrainError("Gemini bu isteğe yanıt vermedi.")
+        except requests.RequestException:
+            if not got:
+                raise BrainError("Gemini'nin yanıtı yarıda kesildi. Bir daha sorar mısın?")
+        finally:
+            r.close()
+
+    def _gemini(self, text, image_png=None):
+        body, search = self._gemini_body(text, image_png)
         data = self._gemini_run(body, self._gemini_models(), search)
         try:
             parts = data["candidates"][0]["content"]["parts"]
@@ -250,7 +300,7 @@ class Brain:
             reason = (data.get("promptFeedback") or {}).get("blockReason")
             raise BrainError("Gemini bu isteğe yanıt vermedi." if reason else "Gemini boş yanıt döndü.")
 
-    def _gemini_run(self, body, models, search=False):
+    def _gemini_run(self, body, models, search=False, stream=False):
         """Modelleri ve anahtarları sırayla dener. Kotası dolan (anahtar, model) çifti, kota
         yenilenene kadar atlanır; böylece her soruda dolu modele boşuna istek gitmez."""
         keys = [k for k in self._gemini_keys() if k not in _BAD_KEYS]
@@ -281,14 +331,14 @@ class Brain:
                     if search and time.time() > getattr(self, "no_search_until", 0):
                         b["tools"] = [{"google_search": {}}]
                     try:
-                        r = _HTTP.post(GEMINI_URL.format(model=model), json=b, timeout=TIMEOUT,
-                                       headers={"x-goog-api-key": key})
+                        r = _HTTP.post((GEMINI_STREAM_URL if stream else GEMINI_URL).format(model=model),
+                                       json=b, timeout=TIMEOUT, headers={"x-goog-api-key": key}, stream=stream)
                     except requests.RequestException:
                         raise BrainError("İnternete ulaşamadım. Bağlantını kontrol eder misin?")
                     if r.status_code == 200:
                         if model != chosen:
                             log.info("Gemini: %s yerine %s modeli yanıt verdi", chosen, model)
-                        return r.json()
+                        return r if stream else r.json()
                     if r.status_code == 400 and "thinkingConfig" in gc and re.search(r"think", r.text, re.I):
                         log.info("%s düşünme ayarını kabul etmedi; ayarsız deneniyor", model)
                         _NO_THINK_CFG.add(model)
@@ -439,6 +489,11 @@ class Brain:
     def transcribers(self):
         order = [self.transcribe, self.transcribe_openai]
         return order[::-1] if self.s.get("provider") == "openai" else order
+
+
+def _chain(first, rest):
+    yield first
+    yield from rest
 
 
 def _is_local(url: str) -> bool:

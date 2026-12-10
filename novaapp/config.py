@@ -19,6 +19,7 @@ DEFAULTS = {
     "custom_url": "http://localhost:11434/v1",
     "custom_key": "",
     "custom_model": "llama3.1",
+    "memories": "",                    # kullanıcının "hatırla" dediği bilgiler (satır satır)
     "web_search": True,                # Gemini: Google Arama ile güncel bilgi
     "voice": "tr-TR-AhmetNeural",
     "rate": 0,                         # yüzde, -40..+40

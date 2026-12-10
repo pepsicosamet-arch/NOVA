@@ -52,6 +52,23 @@ def split_sentences(text: str, first_max: int = 60, max_len: int = 260) -> list[
     return chunks
 
 
+def sentence_cut(buf: str, min_len: int = 25):
+    """Akışla gelen metinde seslendirilebilecek ilk parçanın bittiği yer; yoksa None.
+    Cümle sonunda keser; çok uzun cümleyi virgülden böler."""
+    import re
+    for m in re.finditer(r"[.!?…]+[\"'’”)\]]*\s+|\n+", buf):
+        if m.end() >= min_len:
+            return m.end()
+    if len(buf) > 220:
+        k = max(buf.rfind(", ", 0, 200), buf.rfind("; ", 0, 200))
+        if k > 40:
+            return k + 2
+        k = buf.rfind(" ", 0, 200)
+        if k > 40:
+            return k + 1
+    return None
+
+
 _play_lock = None
 
 

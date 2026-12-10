@@ -199,6 +199,7 @@ window.novaEvent = ev => {
     case "user": addMsg("user", ev.text); break;
     case "nova": addMsg("nova", ev.text); break;
     case "speak": speak(ev); break;
+    case "speak_end": finalSeen = true; if (!playing && !speechQueue.length) finishAll(); break;
     case "stop_audio": stopAudio(); break;
     case "clear": $("#transcript").innerHTML = ""; break;
     case "toast": toast(ev.text, ev.kind); break;

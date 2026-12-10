@@ -12,7 +12,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ================= ayarlar ================= */
 const DEF = { gemini_key: "", gemini_model: "gemini-2.5-flash", user_name: "", city: "İstanbul", chip: "nova",
   handsfree: true, show_caption: false, keep_awake: false, pc_first: true, pc_base: "", pc_token: "",
-  tuya_key: "", tuya_secret: "", tuya_region: "eu", tuya_device: "" };
+  tuya_key: "", tuya_secret: "", tuya_region: "eu", tuya_device: "",
+  provider: "gemini", openai_key: "", openai_model: "gpt-4o-mini", custom_url: "", custom_key: "", custom_model: "", memories: [] };
 const S = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem("nova") || "{}"); } catch (e) {} return Object.assign({}, DEF, o); })();
 if (!S.v2) { S.handsfree = true; S.v2 = true; try { localStorage.setItem("nova", JSON.stringify(S)); } catch (e) {} }
 function save(patch) { Object.assign(S, patch || {}); try { localStorage.setItem("nova", JSON.stringify(S)); } catch (e) {} }
@@ -194,6 +195,7 @@ function systemPrompt() {
   return `Senin adın ${c.name}. Samet Şahin'in geliştirdiği NOVA uygulamasının Android sürümündeki kişisel, sesli asistansın. ${c.persona} ` +
     "Seni kim yaptı diye sorulursa 'Beni Samet Şahin geliştirdi' de. " + (S.user_name ? `Kullanıcının adı ${S.user_name}. ` : "") +
     `Şu an: ${nowText()}. Kullanıcının şehri: ${S.city || "İstanbul"}. ` +
+    ((S.memories || []).length ? "Kullanıcının sana hatırlamanı söylediği bilgiler (gerektiğinde doğal biçimde kullan, her yanıtta tekrar etme): " + S.memories.join(" | ") + ". " : "") +
     "Yanıtların sesli okunacak: kısa, doğal ve sıcak konuş; genelde 1-3 cümle. Kullanıcı ayrıntı isterse daha uzun anlatabilirsin. " +
     "Madde işareti, başlık, emoji ya da markdown kullanma. Kullanıcı hangi dilde konuşursa o dilde yanıt ver, varsayılan Türkçe. " +
     "Müzik, uygulama açma, zamanlayıcı, not, haber, hava, mesaj ve robot süpürge komutlarını NOVA kendisi uygular; senden yalnızca sohbet ve bilgi isteniyor.";
@@ -322,6 +324,71 @@ async function gemini(text) {
   throw new Error(`Gemini şu an yanıt vermiyor (${last}).`);
 }
 
+/* ---------- ChatGPT ve OpenAI uyumlu (kendi yapay zekan: Ollama, LM Studio…) ---------- */
+async function chatCompat(url, key, model, text, name) {
+  const msgs = [{ role: "system", content: systemPrompt() }]
+    .concat(history.slice(-12).map(([r, t]) => ({ role: r === "user" ? "user" : "assistant", content: t })))
+    .concat([{ role: "user", content: text }]);
+  const headers = { "Content-Type": "application/json" };
+  if (key) headers.Authorization = "Bearer " + key;
+  const r = await http(url, { method: "POST", headers, body: JSON.stringify({ model, messages: msgs }) });
+  if (r.status === 0) throw new Error(netMsg(r.body));
+  if (r.status === 401 || r.status === 403) throw new Error(`${name} anahtarı geçersiz görünüyor. Ayarlar'dan kontrol et.`);
+  if (r.status === 429) throw new Error(`${name} kotası doldu ya da çok hızlı istek aldı.`);
+  if (r.status !== 200) throw new Error(`${name} hata verdi (kod ${r.status}).`);
+  let d = {}; try { d = JSON.parse(r.body); } catch (e) {}
+  const out = ((((d.choices || [])[0] || {}).message || {}).content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  if (!out) throw new Error(`${name} boş yanıt döndü.`);
+  return out;
+}
+/* Ayarlı beyinleri sırayla dener: seçili olan önce, çalışmazsa diğerleri (masaüstüyle aynı). */
+async function brainAsk(text) {
+  const have = [];
+  if (gKeys().length) have.push("gemini");
+  if (S.openai_key) have.push("openai");
+  if (S.custom_url && S.custom_model) have.push("custom");
+  if (!have.length) throw new Error("Önce Ayarlar'a Gemini API anahtarını gir. Anahtarı aistudio.google.com/apikey adresinden ücretsiz alabilirsin.");
+  have.sort((a, b) => (b === S.provider) - (a === S.provider));
+  const errs = [];
+  for (const p of have) {
+    try {
+      if (p === "gemini") return await gemini(text);
+      if (p === "openai") return await chatCompat("https://api.openai.com/v1/chat/completions", S.openai_key, S.openai_model || "gpt-4o-mini", text, "ChatGPT");
+      return await chatCompat(S.custom_url.replace(/\/+$/, "") + "/chat/completions", S.custom_key, S.custom_model, text, "Kendi yapay zekan");
+    } catch (e) { console.warn(p, e); errs.push(e); }
+  }
+  throw errs[0];
+}
+
+/* ---------- uzun süreli hafıza: "hatırla …", "neleri hatırlıyorsun", "… unut" ---------- */
+const MEM_VERB = "(?:hatırla|aklında tut|aklına yaz|hafızana (?:al|kaydet|ekle)|unutma)";
+function memoryCommand(raw) {
+  const t = raw.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, ""), low = tr(t);
+  const mem = (S.memories || []).slice();
+  const put = l => save({ memories: l.slice(-60) });
+  if (/^(nova[ ,]*)?(hafızanı (sil|temizle|sıfırla)|her şeyi unut|hatırladıklarını (sil|unut))$/.test(low)) { put([]); return "Tamam, hafızamı temizledim."; }
+  if (/(neler(i)? hatırlıyorsun|ne(ler)? hatırlıyorsun|hafızanda ne(ler)? var|(benim )?hakkımda ne(ler)? biliyorsun|beni ne kadar tanıyorsun)/.test(low))
+    return mem.length ? "Bana hatırlamamı söylediklerin: " + mem.join(". ") + "." : "Henüz hatırlamamı istediğin bir şey yok. 'Hatırla' diyerek bana bir şey söyleyebilirsin.";
+  const m = t.match(new RegExp(`^(?:nova[ ,]*)?(?:bunu |şunu |bunu da |şunu da )?${MEM_VERB}(?![a-zçğıöşü])[\\s:,]*(.+)$`, "i"))
+    || t.match(new RegExp(`^(.+?)[\\s,]*(?:bunu |bunu da )?${MEM_VERB}$`, "i"));
+  if (m) {
+    let f = m[1].replace(/^[\s.,:;!?"']+|[\s.,:;!?"']+$/g, "");
+    if (f.length < 3 || /^(bunu|şunu|beni|bu|şu)$/i.test(f)) return undefined;
+    f = f[0].toLocaleUpperCase("tr-TR") + f.slice(1, 200);
+    put(mem.filter(x => tr(x) !== tr(f)).concat([f]));
+    return "Tamam, bunu hatırlayacağım.";
+  }
+  const fm = low.match(/^(?:nova[ ,]*)?(.+?) (?:bilgisini )?(?:unut|hafızandan sil)$/);
+  if (fm) {
+    const words = (fm[1].replace(/^(benim |bunu |şunu )/, "").match(/[\p{L}\d]{3,}/gu) || []).map(w => w.slice(0, 4));
+    if (!words.length) return undefined;
+    const keep = mem.filter(x => !words.every(w => tr(x).includes(w)));
+    if (keep.length === mem.length) return undefined;
+    put(keep); return `Tamam, ${mem.length - keep.length} bilgiyi unuttum.`;
+  }
+  return undefined;
+}
+
 /* ================= ana akış ================= */
 async function handle(text, spoken) {
   text = (text || "").trim(); if (!text) { setState("idle"); return; }
@@ -332,7 +399,7 @@ async function handle(text, spoken) {
   try { reply = await command(text); }
   catch (e) { reply = e.message || String(e); }
   if (reply === undefined || reply === null) {
-    try { reply = await gemini(text); history.push(["user", text], ["model", reply]); history = history.slice(-20); }
+    try { reply = await brainAsk(text); history.push(["user", text], ["model", reply]); history = history.slice(-20); }
     catch (e) { reply = e.message || String(e); }
   }
   if (my !== thinkGen) return;                          // kullanıcı araya girdi
@@ -356,6 +423,19 @@ async function command(raw) {
   // açıkça bilgisayara
   const pcExplicit = /(bilgisayar(da|dan|ı|ım|ıma|a)?|pc'?(de|den|yi)?|laptop(ta|tan)?)\b/.test(n) && !/telefon/.test(n);
   if (pcExplicit && pc.ok) return pcSend(raw);
+
+  // hafıza
+  const mr = memoryCommand(raw); if (mr !== undefined) return mr;
+
+  // sohbeti sıfırla
+  if (/^(nova )?(sohbeti sıfırla|konuşmayı sıfırla|yeni sohbet)$/.test(n)) { history = []; return "Sohbeti sıfırladım."; }
+
+  // harita / yol tarifi
+  m = raw.match(/^(.+?)['’]?(?:y?[ae]|n[ae])\s+(?:nasıl giderim|yol tarifi(?:\s+(?:ver|al|aç))?|navigasyon(?:u)? (?:başlat|aç))$/i)
+    || raw.match(/^(?:yol tarifi|navigasyon)[:,]?\s+(.+)$/i);
+  if (m) { openUrl("https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(m[1].trim())); return `${m[1].trim()} için yol tarifini açtım.`; }
+  m = raw.match(/^(.+?)['’]?(?:y?[ıiuü]|n[ıiuü])?\s+haritada\s+(?:göster|aç|bul)$/i) || raw.match(/^haritada\s+(.+?)['’]?(?:y?[ıiuü])?\s+(?:göster|aç|bul)$/i);
+  if (m) { openUrl("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(m[1].trim())); return `${m[1].trim()} haritada açılıyor.`; }
 
   // saat / tarih
   if (/^saat kaç|saat kaç\b/.test(n)) return "Saat " + new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }) + ".";
@@ -865,7 +945,9 @@ $("#brandBtn").onclick = () => go("chips");
 /* ================= ayarlar ================= */
 function fillSettings() {
   const f = $("#setForm");
-  for (const k of ["gemini_model", "user_name", "city"]) f[k].value = S[k] || "";
+  for (const k of ["gemini_model", "user_name", "city", "openai_model", "custom_url", "custom_model"]) f[k].value = S[k] || "";
+  f.provider.value = S.provider || "gemini";
+  for (const k of ["openai_key", "custom_key"]) { f[k].value = ""; f[k].placeholder = S[k] ? "•••• kayıtlı (değiştirmek için yaz)" : (k === "openai_key" ? "sk-… (isteğe bağlı)" : "boş bırakılabilir"); }
   f.gemini_key.value = ""; f.gemini_key.placeholder = S.gemini_key ? "•••• kayıtlı (değiştirmek için yaz)" : "aistudio.google.com/apikey";
   for (const k of ["handsfree", "show_caption", "keep_awake", "pc_first"]) f[k].checked = !!S[k];
 }
@@ -873,6 +955,9 @@ $("#setForm").onsubmit = e => {
   e.preventDefault(); const f = e.target;
   const p = { gemini_model: f.gemini_model.value.trim() || DEF.gemini_model, user_name: f.user_name.value.trim(), city: f.city.value.trim() || "İstanbul" };
   if (f.gemini_key.value.trim()) p.gemini_key = f.gemini_key.value.trim();
+  p.provider = f.provider.value; p.openai_model = f.openai_model.value.trim() || "gpt-4o-mini";
+  p.custom_url = f.custom_url.value.trim(); p.custom_model = f.custom_model.value.trim();
+  for (const k of ["openai_key", "custom_key"]) if (f[k].value.trim()) p[k] = f[k].value.trim();
   for (const k of ["handsfree", "show_caption", "keep_awake", "pc_first"]) p[k] = f[k].checked;
   save(p); N && N.keepAwake(!!S.keep_awake); if (!S.show_caption) caption("");
   toast("Kaydedildi ✓"); fillSettings(); refreshToday(); updateIdleText();

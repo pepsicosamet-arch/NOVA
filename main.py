@@ -24,12 +24,14 @@ log = logging.getLogger("nova")
 from novaapp import APP_NAME, VERSION  # noqa: E402
 from novaapp import commands, tts  # noqa: E402
 from novaapp.about import build as build_about  # noqa: E402
-from novaapp.brain import Brain, BrainError  # noqa: E402
+from novaapp.brain import Brain, BrainError, speakable  # noqa: E402
+from novaapp.tts import sentence_cut  # noqa: E402
 from novaapp.config import Settings, resource  # noqa: E402
 from novaapp.listener import Listener, recognize  # noqa: E402
 from novaapp import server as ui  # noqa: E402
 from novaapp import updater, widgets  # noqa: E402
 from novaapp import chips  # noqa: E402
+from novaapp import memory  # noqa: E402
 from novaapp import social  # noqa: E402
 from novaapp import extras, tv  # noqa: E402
 from novaapp import smarthome  # noqa: E402
@@ -325,6 +327,12 @@ class Nova:
                      "olarak bulabilirsin.")
             return
 
+        # --- uzun süreli hafıza: "hatırla ...", "neleri hatırlıyorsun", "... unut" ---
+        if not self.pending:
+            mem = memory.command(self.settings, text)
+            if mem:
+                return self.say(mem)
+
         # --- onay bekleyen mesaj var mı? ---
         if self.pending and self.pending.get("stage") in ("text", "to") and \
                 social.parse(text, n, []) is not None:
@@ -516,15 +524,7 @@ class Nova:
                 reply = None
         if reply is None:
             self.set_state("thinking")
-            try:
-                reply = self.ask_brain(text, image_png=image)
-                if reply is None:          # kullanıcı araya girdi
-                    return
-                self.last_reply = reply
-            except BrainError as e:
-                log.warning("Beyin hatası: %s", e)
-                reply = str(e)
-                self.emit("toast", text=reply, kind="error")
+            return self.ask_and_say(text, image_png=image)
         self.say(reply)
 
     # ---------------- 1.3 özellikleri ----------------
@@ -690,47 +690,137 @@ class Nova:
     def say(self, text, then_sleep=False, record=True):
         if not text:
             return self.idle_state()
-        self.last_said = text
-        self._interrupted = False
         if record:
             self.emit("nova", text=text)
-        if not self.settings.get("speak"):
+        return self.say_chunks(iter(tts.split_sentences(text)), then_sleep=then_sleep, full_text=text)
+
+    def say_chunks(self, chunks, then_sleep=False, full_text=None, gen=None):
+        """Parçaları geldikçe seslendir. Akışlı yanıtta ilk cümle, yanıtın geri kalanı
+        yazılırken çalmaya başlar."""
+        self._interrupted = False
+        speak = bool(self.settings.get("speak"))
+        said, i = [], 0
+        local = not self.window_open()                # arka plan: sesi doğrudan Windows çalar
+        if speak:
+            self.speaking.set()
+            self.listener.hold.set()
+        for chunk in chunks:
+            if gen is not None and self.gen != gen:
+                break
+            said.append(chunk)
+            if not speak:
+                continue
+            if not self.speaking.is_set():               # kullanıcı sözünü kesti
+                break
+            if i == 0:
+                self.set_state("speaking")
+            voice, pitch, rate, fx = chips.voice(self.settings)
+            audio = tts.synth(chunk, voice, rate, pitch)
+            if local:
+                tts.play_local(audio, self.speaking)
+            else:
+                self.emit("speak", text=chunk, audio=base64.b64encode(audio).decode() if audio else None,
+                          lang=self.settings.get("language"), first=(i == 0), final=False, fx=fx)
+            i += 1
+        text = full_text or " ".join(said)
+        self.last_said = text
+        if full_text is None and said:
+            self.emit("nova", text=text)
+        if not speak or not said:
+            self.speaking.clear()
+            self.listener.hold.clear()
             if then_sleep:
                 self.set_state("sleeping")
             else:
                 self.idle_state()
             return
-        self.speaking.set()
-        self.listener.hold.set()
-        self.set_state("speaking")
-        chunks = tts.split_sentences(text)
-        if not self.window_open():                  # arka plan: sesi doğrudan Windows çalar
-            for chunk in chunks:
-                if not self.speaking.is_set():
-                    break
-                voice, pitch, rate, fx = chips.voice(self.settings)
-                audio = tts.synth(chunk, voice, rate, pitch)
-                tts.play_local(audio, self.speaking)
-            self.speaking.clear()
-            time.sleep(0.25)
-            self.listener.hold.clear()
-            return self.idle_state()
-        # Cümle cümle seslendir: ilk cümle hemen çalarken sonrakiler hazırlanır
-        for i, chunk in enumerate(chunks):
-            if not self.speaking.is_set():  # kullanıcı sözünü kesti
-                break
-            voice, pitch, rate, fx = chips.voice(self.settings)
-            audio = tts.synth(chunk, voice, rate, pitch)
-            self.emit("speak", text=chunk, audio=base64.b64encode(audio).decode() if audio else None,
-                      lang=self.settings.get("language"), first=(i == 0), final=(i == len(chunks) - 1), fx=fx)
-        # arayüz çalmayı bitirince speech_done çağırır; güvenlik için zaman aşımı
-        deadline = time.time() + 8 + len(text) * 0.12
-        while self.speaking.is_set() and time.time() < deadline:
-            time.sleep(0.05)
+        if not local:
+            self.emit("speak_end")                       # arayüz kalan parçaları çalıp speech_done çağırır
+            deadline = time.time() + 8 + len(text) * 0.12
+            while self.speaking.is_set() and time.time() < deadline:
+                time.sleep(0.05)
         self.speaking.clear()
         time.sleep(0.25)
         self.listener.hold.clear()
-        self.idle_state()
+        if then_sleep:
+            self.set_state("sleeping")
+        else:
+            self.idle_state()
+
+    def ask_and_say(self, text, image_png=None):
+        """Beyne sor ve yanıtı akışla seslendir: Gemini ilk cümleyi yazar yazmaz NOVA konuşur.
+        Kullanıcı araya girerse hem düşünme hem konuşma bırakılır."""
+        g = self.gen
+        q = queue.Queue()
+        self.listener.hold.set()                         # düşünürken de araya girilebilsin
+
+        def produce():
+            try:
+                for piece in self.brain.ask_stream(text, image_png):
+                    if self.gen != g:
+                        break
+                    q.put(("t", piece))
+                q.put(("end", None))
+            except BrainError as e:
+                q.put(("err", e))
+            except Exception as e:                        # hiçbir hata NOVA'yı düşürmesin
+                log.exception("Beyin hatası")
+                q.put(("err", BrainError(f"Beklenmeyen hata: {e}")))
+
+        threading.Thread(target=produce, daemon=True, name="nova-beyin").start()
+
+        def chunks():
+            buf, first = "", True
+            while True:
+                if self.gen != g:
+                    return
+                try:
+                    kind, val = q.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if kind == "err":
+                    raise val
+                if kind == "t":
+                    buf += val
+                    while True:
+                        cut = sentence_cut(buf, 12 if first else 110)
+                        if cut is None:
+                            break
+                        part, buf = speakable(buf[:cut]), buf[cut:]
+                        if part:
+                            first = False
+                            yield part
+                else:
+                    rest = speakable(buf)
+                    if rest:
+                        yield rest
+                    return
+
+        it = chunks()
+        try:
+            head = next(it, None)
+        except BrainError as e:
+            log.warning("Beyin hatası: %s", e)
+            if self.gen == g:
+                self.listener.hold.clear()
+            self.emit("toast", text=str(e), kind="error")
+            return self.say(str(e))
+        if head is None:
+            if self.gen == g:                             # boş yanıt (araya girilmediyse)
+                self.listener.hold.clear()
+                return self.say("Bunu yanıtlayamadım, bir daha söyler misin?")
+            log.info("Düşünme iptal edildi (kullanıcı araya girdi)")
+            return
+
+        def all_chunks():
+            yield head
+            try:
+                yield from it
+            except BrainError as e:                       # yanıt yarıda kesildi
+                log.warning("Yanıt yarıda kesildi: %s", e)
+
+        self.say_chunks(all_chunks(), gen=g)
+        self.last_reply = self.last_said
 
     # ---------------- akıllı ev ----------------
     def vacuum_do(self, action, arg=None):

@@ -70,6 +70,15 @@ Kurduktan sonra NOVA yeni sürümleri kendisi bulur. Üst çubukta **"Yeni sür�
 - Harita artık ortada büyük bir ekran olarak açılıyor. Koyu, sokak ve uydu görünümü var.
 - "Konumum" düğmesi, araçla ya da yürüyerek yol tarifi ve WhatsApp'ta paylaşma da eklendi.
 
+**Hafıza**
+- "Hatırla: annemin doğum günü 12 Mart" de, NOVA unutmasın; sohbetlerde bu bilgiyi kullanır
+- "Neleri hatırlıyorsun?", "Doğum gününü unut", "Hafızanı sil"
+- Bilgiler yalnızca senin bilgisayarında / telefonunda saklanır
+
+**Hız**
+- Yanıt akışla gelir: Gemini ilk cümleyi yazar yazmaz NOVA konuşmaya başlar
+- Kota dolunca başka Gemini modeline ve (varsa) ikinci anahtara otomatik geçer
+
 **Diğer**
 - "100 dolar kaç TL", "Chrome'u kapat", "IP adresim ne", "tekrar et", "daha yavaş konuş", "tam ekran yap"
 - "Son depremler" → AFAD verisinden son depremleri söyler.

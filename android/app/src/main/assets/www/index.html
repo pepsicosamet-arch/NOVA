@@ -104,6 +104,13 @@
         <h3>Yapay zekâ</h3>
         <label>Gemini API anahtarı<input name="gemini_key" type="password" placeholder="aistudio.google.com/apikey (birden fazlaysa virgülle)"></label>
         <label>Model<input name="gemini_model" placeholder="gemini-flash-latest"></label>
+        <label>Önce kullanılacak beyin<select name="provider"><option value="gemini">Gemini</option><option value="openai">ChatGPT</option><option value="custom">Kendi yapay zekâm</option></select></label>
+        <label>ChatGPT API anahtarı (isteğe bağlı)<input name="openai_key" type="password"></label>
+        <label>ChatGPT modeli<input name="openai_model" placeholder="gpt-4o-mini"></label>
+        <label>Kendi yapay zekân: adres (OpenAI uyumlu)<input name="custom_url" placeholder="http://192.168.1.20:11434/v1"></label>
+        <label>Kendi yapay zekân: model<input name="custom_model" placeholder="llama3.1"></label>
+        <label>Kendi yapay zekân: anahtar<input name="custom_key" type="password"></label>
+        <p class="note">Seçtiğin beyin çalışmazsa NOVA, ayarladığın diğerini otomatik dener. "Hatırla: …" dediğin bilgiler yalnızca bu telefonda saklanır.</p>
         <h3>Sen</h3>
         <label>Adın<input name="user_name" placeholder="Samet"></label>
         <label>Şehrin (hava, namaz vakti)<input name="city" placeholder="İstanbul"></label>
