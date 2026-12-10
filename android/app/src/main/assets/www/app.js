@@ -203,7 +203,7 @@ const GURL = "https://generativelanguage.googleapis.com/v1beta/models";
 /* Anahtarın erişebildiği "flash" modellerini Google'dan öğren (model adları zamanla değişiyor). */
 async function listModels() {
   if (modelList) return modelList;
-  const r = await getJSON(`${GURL}?pageSize=200`, { headers: { "x-goog-api-key": S.gemini_key.trim() } });
+  const r = await getJSON(`${GURL}?pageSize=200`, { headers: { "x-goog-api-key": gKeys()[0] } });
   const ms = ((r.data && r.data.models) || [])
     .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
     .map(m => m.name.replace(/^models\//, ""))
@@ -213,12 +213,31 @@ async function listModels() {
   modelList = [...new Set(ms)].sort((x, y) => score(y) - score(x));
   return modelList;
 }
-async function geminiCall(model, body, tools) {
+/* Birden fazla anahtar virgülle girilebilir (farklı Google hesapları = ayrı kota). */
+function gKeys() { return String(S.gemini_key || "").split(/[\s,;]+/).filter(Boolean); }
+/* Kotası dolan "anahtar|model" çiftleri, kota yenilenene kadar atlanır: her soruda dolu modele boşuna gidilmez. */
+const gCool = {};
+function resetTime() {            // günlük ücretsiz kota Pasifik gece yarısı (≈ 08:00 UTC) yenilenir
+  const n = new Date(), r = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate(), 8));
+  if (r <= n) r.setUTCDate(r.getUTCDate() + 1);
+  return r.getTime();
+}
+function quotaInfo(bodyText) {
+  let e = {}; try { e = JSON.parse(bodyText).error || {}; } catch (x) {}
+  let delay = null, perDay = false;
+  for (const d of e.details || []) {
+    const t = d["@type"] || "";
+    if (/RetryInfo$/.test(t)) { const m = String(d.retryDelay || "").match(/([\d.]+)s/); if (m) delay = parseFloat(m[1]); }
+    if (/QuotaFailure$/.test(t)) for (const v of d.violations || []) if (/per_?day/i.test((v.quotaId || "") + (v.quotaMetric || ""))) perDay = true;
+  }
+  return perDay ? { kind: "day", delay: null } : { kind: "minute", delay: delay == null ? 30 : delay };
+}
+async function geminiCall(model, body, tools, key) {
   const b = Object.assign({}, body);
   if (tools) b.tools = [{ google_search: {} }];
   if (/2\.5-flash/.test(model)) b.generationConfig = Object.assign({}, b.generationConfig, { thinkingConfig: { thinkingBudget: 0 } });
   return http(`${GURL}/${encodeURIComponent(model)}:generateContent`,
-    { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": S.gemini_key.trim() }, body: JSON.stringify(b) });
+    { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key || gKeys()[0] }, body: JSON.stringify(b) });
 }
 function netMsg(detail) {
   const d = String(detail || "");
@@ -229,36 +248,61 @@ function netMsg(detail) {
   return "İnternete ulaşamadım. Bağlantını kontrol edip tekrar dene.";
 }
 async function gemini(text) {
-  if (!S.gemini_key) throw new Error("Önce Ayarlar'a Gemini API anahtarını gir. Anahtarı aistudio.google.com/apikey adresinden ücretsiz alabilirsin.");
+  const keys = gKeys();
+  if (!keys.length) throw new Error("Önce Ayarlar'a Gemini API anahtarını gir. Anahtarı aistudio.google.com/apikey adresinden ücretsiz alabilirsin.");
   const contents = history.slice(-12).map(([r, t]) => ({ role: r === "user" ? "user" : "model", parts: [{ text: t }] }));
   contents.push({ role: "user", parts: [{ text }] });
   const body = { contents, systemInstruction: { parts: [{ text: systemPrompt() }] }, generationConfig: { temperature: .8, maxOutputTokens: 800 } };
-  const tried = new Set(); let queue = [S.gemini_model || "gemini-flash-latest"], last = 0, listed = false;
-  while (queue.length && tried.size < 6) {
+  const chosen = S.gemini_model || "gemini-flash-latest";
+  const fallbacks = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+  const tried = new Set(), waits = [], badKeys = new Set(); let queue = [chosen, ...fallbacks], last = 0, listed = false;
+  while (queue.length && tried.size < 12) {
     const model = queue.shift(); if (tried.has(model)) continue; tried.add(model);
-    let tools = Date.now() > noSearchUntil;
-    for (let k = 0; k < 3; k++) {
-      const r = await geminiCall(model, body, tools); last = r.status;
-      if (r.status === 200) {
-        let d = {}; try { d = JSON.parse(r.body); } catch (e) {}
-        const out = ((((d.candidates || [])[0] || {}).content || {}).parts || []).map(p => p.text || "").join("").trim();
-        if (!out) { if (tools) { tools = false; continue; } throw new Error("Bu isteğe yanıt alamadım."); }
-        if (model !== S.gemini_model) save({ gemini_model: model });     // çalışan modeli hatırla
-        return out;
+    let gone = false;
+    for (const key of keys) {
+      if (gone || badKeys.has(key)) continue;
+      const ck = key + "|" + model;
+      if ((gCool[ck] || 0) > Date.now()) { waits.push(gCool[ck]); last = 429; continue; }
+      let tools = Date.now() > noSearchUntil;
+      for (let k = 0; k < 3; k++) {
+        const r = await geminiCall(model, body, tools, key); last = r.status;
+        if (r.status === 200) {
+          let d = {}; try { d = JSON.parse(r.body); } catch (e) {}
+          const out = ((((d.candidates || [])[0] || {}).content || {}).parts || []).map(p => p.text || "").join("").trim();
+          if (!out) { if (tools) { tools = false; continue; } throw new Error("Bu isteğe yanıt alamadım."); }
+          return out;                                                   // seçili modeli değiştirme: kota yarın yenilenir
+        }
+        if (r.status === 0) { console.warn("ağ:", r.body); throw new Error(netMsg(r.body)); }
+        if (r.status === 401 || r.status === 403 || r.status === 400 && /API[_ ]?key/i.test(r.body)) { badKeys.add(key); break; }
+        if (tools && (r.status === 429 || r.status === 400 || r.status >= 500)) {   // arama aracı yükü/kotası: aramasız dene
+          if (r.status === 429) noSearchUntil = Date.now() + 3600e3;
+          tools = false; continue;
+        }
+        if (r.status === 429) {
+          const q = quotaInfo(r.body);
+          if (q.kind === "minute" && q.delay <= 6 && k === 0) { await sleep(q.delay * 1000 + 300); continue; }   // dakikalık sınır: kısa bekle
+          gCool[ck] = q.kind === "minute" ? Date.now() + q.delay * 1000 : resetTime();
+          waits.push(gCool[ck]); break;
+        }
+        if (r.status >= 500 && k < 2) { await sleep(900 * (k + 1)); continue; }   // 503: Google yoğun, kısa bekle
+        if (r.status === 404) {
+          const m = r.body.match(/use models\/([\w.\-]+)/);
+          if (m) { queue.unshift(m[1]); if (model === S.gemini_model) save({ gemini_model: m[1] }); }
+          for (const kk of keys) gCool[kk + "|" + model] = Date.now() + 86400e3;   // bu model yok: bir gün atla
+          gone = true;
+        }
+        break;                                                          // bu anahtar/model olmadı: sıradakine geç
       }
-      if (r.status === 0) { console.warn("ağ:", r.body); throw new Error(netMsg(r.body)); }
-      if (r.status === 403 || r.status === 400 && /API[_ ]?key/i.test(r.body)) throw new Error("Gemini API anahtarı geçersiz ya da izinsiz. Ayarlar'dan kontrol et.");
-      if (tools && (r.status === 429 || r.status === 400 || r.status >= 500)) {   // arama aracı yükü/kotası: aramasız dene
-        if (r.status === 429) noSearchUntil = Date.now() + 3600e3;
-        tools = false; continue;
-      }
-      if (r.status >= 500 && k < 2) { await sleep(900 * (k + 1)); continue; }   // 503: Google yoğun, kısa bekle
-      if (r.status === 404) { const m = r.body.match(/use models\/([\w.\-]+)/); if (m) queue.unshift(m[1]); }
-      break;                                                          // bu model olmadı: sıradakine geç
     }
-    if (!listed) { listed = true; try { queue.push(...(await listModels())); } catch (e) {} }
+    if (!queue.length && !listed) { listed = true; try { queue.push(...(await listModels())); } catch (e) {} }
   }
-  if (last === 429) throw new Error("Gemini kotası doldu. Biraz sonra tekrar dene.");
+  if (badKeys.size === keys.length) throw new Error("Gemini API anahtarı geçersiz ya da izinsiz. Ayarlar'dan kontrol et.");
+  if (waits.length) {
+    const soon = Math.min(...waits), left = Math.round((soon - Date.now()) / 1000);
+    if (left <= 90) throw new Error(`Gemini'ye kısa sürede çok soru gitti. Yaklaşık ${Math.max(5, left)} saniye sonra yine hazırım.`);
+    const saat = new Date(soon).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    throw new Error(`Gemini'nin bugünkü ücretsiz kotası doldu, saat ${saat} civarında yenilenir. Beklemek istemezsen Ayarlar'a başka bir Google hesabından ikinci bir anahtarı virgülle ekleyebilirsin.`);
+  }
   if (last >= 500) throw new Error("Gemini sunucuları şu an çok yoğun. Birkaç saniye sonra tekrar sor.");
   throw new Error(`Gemini şu an yanıt vermiyor (${last}).`);
 }

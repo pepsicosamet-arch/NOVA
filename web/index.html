@@ -276,10 +276,11 @@
         <label><input type="radio" name="provider" value="custom"><span>Kendi YZ'm</span></label>
       </div>
       <div data-prov="gemini">
-        <label>Gemini API anahtarı <input name="gemini_key" type="password" placeholder="AIza…"></label>
+        <label>Gemini API anahtarı <input name="gemini_key" type="password" placeholder="AIza… (birden fazlaysa virgülle ayır)"></label>
+        <p class="hint">Kota dolunca NOVA otomatik olarak başka Gemini modeline geçer. Farklı Google hesaplarından aldığın anahtarları virgülle ayırarak eklersen kota katlanır.</p>
         <a class="link" data-url="https://aistudio.google.com/apikey">Ücretsiz Gemini anahtarı al →</a>
         <label>Gemini modeli <input name="gemini_model" list="gModels"></label>
-        <datalist id="gModels"><option>gemini-3.8-flash</option><option>gemini-3.5-flash-lite</option></datalist>
+        <datalist id="gModels"><option>gemini-3.8-flash</option><option>gemini-3.6-flash</option><option>gemini-3.5-flash-lite</option><option>gemini-2.5-flash</option></datalist>
         <label class="check"><input type="checkbox" name="web_search"> Güncel bilgi için Google'da ara</label>
       </div>
       <div data-prov="openai">

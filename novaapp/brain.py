@@ -7,6 +7,8 @@ import base64
 import datetime as dt
 import logging
 import re
+import time
+from collections import deque
 
 import requests
 
@@ -36,6 +38,51 @@ class ModelGone(Exception):
 
 
 DEFAULT_GEMINI = "gemini-3.8-flash"
+
+# Kota dolunca sırayla denenen yedek modeller. Google'ın ücretsiz kotası her model için ayrıdır:
+# biri dolunca diğeriyle konuşmaya devam edilir. Var olmayan model bir gün boyunca atlanır.
+GEMINI_FALLBACKS = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+                    "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest",
+                    "gemini-flash-lite-latest"]
+# Konuşmayı yazıya çevirmek için önce hafif (lite) modeller: sohbet kotasını yemesinler
+GEMINI_STT = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+              "gemini-flash-lite-latest"]
+
+# (anahtar, model) -> bu saate kadar deneme. Uygulama açık kaldıkça hatırlanır.
+_COOL: dict = {}
+_BAD_KEYS: set = set()
+
+
+def _reset_time() -> float:
+    """Gemini'nin günlük ücretsiz kotası Pasifik saatiyle gece yarısı (≈ 08:00 UTC) yenilenir."""
+    n = dt.datetime.now(dt.timezone.utc)
+    r = n.replace(hour=8, minute=0, second=0, microsecond=0)
+    if r <= n:
+        r += dt.timedelta(days=1)
+    return r.timestamp()
+
+
+def _quota_info(r):
+    """429 yanıtından kotanın türünü (dakikalık / günlük) ve bekleme süresini çıkar."""
+    try:
+        err = r.json().get("error", {}) or {}
+    except ValueError:
+        err = {}
+    delay, per_day = None, False
+    for d in err.get("details") or []:
+        kind = d.get("@type", "")
+        if kind.endswith("RetryInfo"):
+            m = re.match(r"([\d.]+)s", str(d.get("retryDelay", "")))
+            if m:
+                delay = float(m.group(1))
+        elif kind.endswith("QuotaFailure"):
+            for v in d.get("violations") or []:
+                q = (str(v.get("quotaId", "")) + str(v.get("quotaMetric", ""))).lower()
+                if "perday" in q or "per_day" in q:
+                    per_day = True
+    if per_day:
+        return "day", None
+    return "minute", (delay if delay is not None else 30.0)
 
 
 def turkish_now():
@@ -85,7 +132,7 @@ class Brain:
     def available(self):
         """Kullanılabilir beyinler; seçili olan önce."""
         have = []
-        if self.s.get("gemini_key"):
+        if self._gemini_keys():
             have.append("gemini")
         if self.s.get("openai_key"):
             have.append("openai")
@@ -127,6 +174,18 @@ class Brain:
         raise errors[0] if errors else last
 
     # ---------- Gemini ----------
+    def _gemini_keys(self):
+        """Birden fazla anahtar virgülle ayrılarak girilebilir (farklı Google hesaplarından = ayrı kota)."""
+        return [k for k in re.split(r"[\s,;]+", self.s.get("gemini_key") or "") if k]
+
+    def _gemini_models(self, first=()):
+        chosen = self.s.get("gemini_model") or DEFAULT_GEMINI
+        out = []
+        for m in [*first, chosen, *GEMINI_FALLBACKS]:
+            if m and m not in out:
+                out.append(m)
+        return out
+
     def _gemini(self, text, image_png=None):
         contents = [{"role": "user" if r == "user" else "model", "parts": [{"text": t}]}
                     for r, t in self.history]
@@ -139,27 +198,8 @@ class Brain:
             "contents": contents,
             "generationConfig": {"temperature": 0.7, "maxOutputTokens": 900},
         }
-        import time as _t
-        if self.s.get("web_search") and not image_png and _t.time() > getattr(self, "no_search_until", 0):
-            body["tools"] = [{"google_search": {}}]
-        data = None
-        for _ in range(3):
-            model = self.s.get("gemini_model") or DEFAULT_GEMINI
-            body["generationConfig"].pop("thinkingConfig", None)
-            if "2.5-flash" in model:
-                body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}  # hız için
-            try:
-                data = self._gemini_post(model, body)
-            except ModelGone as e:                    # eski model kapatıldı → önerilen modele geç
-                log.warning("Gemini modeli %s kapatılmış, %s modeline geçiliyor", model, e.new_model)
-                self.s.update({"gemini_model": e.new_model})
-                continue
-            if data is None and "tools" in body:      # arama aracı desteklenmiyorsa aramasız dene
-                body.pop("tools")
-                continue
-            break
-        if data is None:
-            raise BrainError("Gemini isteği başarısız oldu.")
+        search = bool(self.s.get("web_search")) and not image_png
+        data = self._gemini_run(body, self._gemini_models(), search)
         try:
             parts = data["candidates"][0]["content"]["parts"]
             return "".join(p.get("text", "") for p in parts).strip()
@@ -167,27 +207,97 @@ class Brain:
             reason = (data.get("promptFeedback") or {}).get("blockReason")
             raise BrainError("Gemini bu isteğe yanıt vermedi." if reason else "Gemini boş yanıt döndü.")
 
-    def _gemini_post(self, model, body):
-        try:
-            r = requests.post(GEMINI_URL.format(model=model), json=body, timeout=TIMEOUT,
-                              headers={"x-goog-api-key": self.s.get("gemini_key")})
-        except requests.RequestException:
-            raise BrainError("İnternete ulaşamadım. Bağlantını kontrol eder misin?")
-        if r.status_code == 200:
-            return r.json()
-        if r.status_code in (400, 429) and "tools" in body:
-            # Google Arama aracının ayrı (ve çoğu zaman daha düşük) kotası var: aramasız dene
-            log.warning("Gemini %s (arama aracıyla); aramasız deneniyor", r.status_code)
-            if r.status_code == 429:               # arama kotası doldu: 1 saat aramasız çalış (daha hızlı)
-                import time as _t
-                self.no_search_until = _t.time() + 3600
-            return None
-        if r.status_code == 404:
-            m = re.search(r"use models/([\w.\-]+)", r.text)
-            if m and m.group(1) != model:
-                raise ModelGone(m.group(1))
-        log.warning("Gemini %s: %s", r.status_code, r.text[:1500])
-        raise BrainError(_http_message("Gemini", r))
+    def _gemini_run(self, body, models, search=False):
+        """Modelleri ve anahtarları sırayla dener. Kotası dolan (anahtar, model) çifti, kota
+        yenilenene kadar atlanır; böylece her soruda dolu modele boşuna istek gitmez."""
+        keys = [k for k in self._gemini_keys() if k not in _BAD_KEYS]
+        if not keys:
+            raise BrainError("Gemini API anahtarı geçersiz görünüyor. Ayarlar'dan kontrol eder misin?")
+        chosen = self.s.get("gemini_model") or DEFAULT_GEMINI
+        waits, saw_quota, saw_404 = [], False, False
+        models = list(models)
+        i = 0
+        while i < len(models):
+            model = models[i]
+            i += 1
+            for key in keys:
+                if key in _BAD_KEYS:
+                    continue
+                until = _COOL.get((key, model), 0)
+                if until > time.time():
+                    waits.append(until)
+                    continue
+                for attempt in range(3):
+                    b = dict(body)
+                    gc = dict(body.get("generationConfig") or {})
+                    gc.pop("thinkingConfig", None)
+                    if "2.5-flash" in model:
+                        gc["thinkingConfig"] = {"thinkingBudget": 0}       # hız için
+                    b["generationConfig"] = gc
+                    if search and time.time() > getattr(self, "no_search_until", 0):
+                        b["tools"] = [{"google_search": {}}]
+                    try:
+                        r = requests.post(GEMINI_URL.format(model=model), json=b, timeout=TIMEOUT,
+                                          headers={"x-goog-api-key": key})
+                    except requests.RequestException:
+                        raise BrainError("İnternete ulaşamadım. Bağlantını kontrol eder misin?")
+                    if r.status_code == 200:
+                        if model != chosen:
+                            log.info("Gemini: %s yerine %s modeli yanıt verdi", chosen, model)
+                        return r.json()
+                    if "tools" in b and r.status_code in (400, 429):
+                        # Google Arama aracının ayrı (ve düşük) kotası var: 1 saat aramasız çalış
+                        log.warning("Gemini %s (arama aracıyla); aramasız deneniyor", r.status_code)
+                        self.no_search_until = time.time() + 3600
+                        search = False
+                        continue
+                    if r.status_code == 429:
+                        saw_quota = True
+                        kind, delay = _quota_info(r)
+                        if kind == "minute" and delay <= 6 and attempt == 0:
+                            time.sleep(delay + 0.3)                     # dakikalık sınır: kısa bekle, tekrar dene
+                            continue
+                        until = time.time() + delay if kind == "minute" else _reset_time()
+                        _COOL[(key, model)] = until
+                        waits.append(until)
+                        log.warning("Gemini kotası (%s, %s): %s anahtarıyla %s atlanıyor", kind, model,
+                                    key[-4:], dt.datetime.fromtimestamp(until).strftime("%H:%M"))
+                        break
+                    if r.status_code == 404:
+                        saw_404 = True
+                        m = re.search(r"use models/([\w.\-]+)", r.text)
+                        if m and m.group(1) != model:
+                            if model == chosen:                         # eski model kapatıldı → önerilene geç
+                                log.warning("Gemini modeli %s kapatılmış, %s modeline geçiliyor", model, m.group(1))
+                                self.s.update({"gemini_model": m.group(1)})
+                            models.insert(i, m.group(1))
+                        for k in keys:                                  # bu model yok: bir gün atla
+                            _COOL[(k, model)] = time.time() + 86400
+                        break
+                    if r.status_code in (401, 403) or (r.status_code == 400 and re.search(r"API[_ ]?key", r.text, re.I)):
+                        log.warning("Gemini anahtarı ...%s geçersiz: %s", key[-4:], r.text[:300])
+                        _BAD_KEYS.add(key)
+                        break
+                    if r.status_code >= 500 and attempt < 2:
+                        time.sleep(1.0 * (attempt + 1))                 # Google yoğun: kısa bekle
+                        continue
+                    log.warning("Gemini %s: %s", r.status_code, r.text[:1500])
+                    raise BrainError(_http_message("Gemini", r))
+        if not [k for k in keys if k not in _BAD_KEYS]:
+            raise BrainError("Gemini API anahtarı geçersiz görünüyor. Ayarlar'dan kontrol eder misin?")
+        if waits or saw_quota:
+            soonest = min(waits) if waits else time.time() + 60
+            left = soonest - time.time()
+            if left <= 90:
+                raise BrainError(f"Gemini'ye kısa sürede çok soru gitti. Yaklaşık {max(5, int(left))} saniye "
+                                 "sonra yine hazırım.")
+            saat = dt.datetime.fromtimestamp(soonest).strftime("%H:%M")
+            raise BrainError(f"Gemini'nin bugünkü ücretsiz kotası doldu, saat {saat} civarında yenilenir. "
+                             "Beklemek istemezsen Ayarlar'a başka bir Google hesabından ikinci bir Gemini "
+                             "anahtarı ekleyebilir ya da ChatGPT veya Kendi YZ'm seçeneğini kullanabilirsin.")
+        if saw_404:
+            raise BrainError("Gemini modeli bulunamadı. Ayarlar'dan model adını değiştir.")
+        raise BrainError("Gemini isteği başarısız oldu.")
 
     # ---------- OpenAI ve OpenAI uyumlu (kendi yapay zekan) ----------
     def _chat(self, url, key, model, text, image_png, name):
@@ -239,23 +349,30 @@ class Brain:
 
     # ---------- konuşmayı yazıya çevirme (yedekler) ----------
     def transcribe(self, wav_bytes: bytes) -> str:
-        key = self.s.get("gemini_key")
-        if not key:
+        """Ücretsiz Google tanıma çalışmazsa yedek. Hafif modeller kullanılır ve dakikada en fazla
+        birkaç istek gönderilir: ortam gürültüsü sohbet kotasını tüketmesin."""
+        if not self._gemini_keys():
             return ""
+        if len(wav_bytes) < 16000 * 2 * 0.7:                          # 0,7 saniyeden kısa ses: konuşma değil
+            return ""
+        now = time.time()
+        q = self.__dict__.setdefault("_stt_times", deque())
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= 6:
+            return ""
+        q.append(now)
         body = {"contents": [{"role": "user", "parts": [
             {"text": "Bu ses kaydındaki konuşmayı olduğu gibi yazıya dök. Yalnızca metni yaz. "
                      "Anlaşılır konuşma yoksa hiçbir şey yazma."},
             {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav_bytes).decode()}},
         ]}], "generationConfig": {"temperature": 0}}
-        model = self.s.get("gemini_model") or DEFAULT_GEMINI
-        if "2.5-flash" in model:
-            body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
         try:
-            r = requests.post(GEMINI_URL.format(model=model), json=body, timeout=TIMEOUT,
-                              headers={"x-goog-api-key": key})
-            parts = r.json()["candidates"][0]["content"]["parts"]
+            data = self._gemini_run(body, self._gemini_models(first=GEMINI_STT))
+            parts = data["candidates"][0]["content"]["parts"]
             return "".join(p.get("text", "") for p in parts).strip()
-        except Exception:
+        except Exception as e:
+            log.info("Gemini ile yazıya çevirme olmadı: %s", e)
             return ""
 
     def transcribe_openai(self, wav_bytes: bytes) -> str:
@@ -284,10 +401,11 @@ def _http_message(name, r):
     if r.status_code in (401, 403):
         return f"{name} API anahtarı geçersiz görünüyor. Ayarlar'dan kontrol eder misin?"
     if r.status_code == 429:
-        if "quota" in r.text.lower() and "billing" in r.text.lower():
-            return (f"{name} anahtarının kotası doldu. Kota yenilenene kadar Ayarlar'dan ChatGPT'yi "
-                    "ya da 'Kendi YZ'm' (bilgisayarındaki Ollama) seçeneğini kullanabilirsin.")
-        return f"{name} çok hızlı istek aldı. Birkaç saniye sonra tekrar dene."
+        if re.search(r"per.?day|insufficient_quota|exceeded your current quota.*plan", r.text, re.I | re.S) \
+                and "minute" not in r.text.lower():
+            return (f"{name} anahtarının kotası doldu. Kota yenilenene kadar Ayarlar'dan başka bir "
+                    "yapay zekâ seçebilirsin.")
+        return f"{name} kısa sürede çok soru aldı. Birkaç saniye sonra tekrar dene."
     if r.status_code == 404:
         return f"{name} modeli bulunamadı. Ayarlar'dan model adını değiştir."
     if r.status_code >= 500:
