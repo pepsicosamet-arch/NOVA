@@ -75,3 +75,52 @@ def command(settings, text: str):
         _store(settings, keep)
         return f"Tamam, {len(lst) - len(keep)} bilgiyi unuttum."
     return None
+
+
+# ======================= eşya hafızası: "anahtarları çekmeceye koydum" / "anahtarlarım nerede" =======================
+_VERBS = {"koydum": "koydun", "bıraktım": "bıraktın", "sakladım": "sakladın", "astım": "astın",
+          "yerleştirdim": "yerleştirdin", "park ettim": "park ettin", "kaldırdım": "kaldırdın"}
+_PUT = re.compile(r"^(?:nova[ ,]*)?(.+?)\s+(\S+(?:\s+\S+){0,3}?(?:[ya]|[ye]|n[ae]|[dt][ae]|nda|nde|içine|üstüne|altına|yanına))\s+"
+                  r"(koydum|bıraktım|sakladım|astım|yerleştirdim|park ettim|kaldırdım)$", re.I)
+_WHERE = re.compile(r"^(?:nova[ ,]*)?(.+?)\s+(?:nerede|nerde|nereye (?:koydum|bıraktım|sakladım|park ettim|kaldırdım))\??$", re.I)
+
+
+def _stem(word: str) -> str:
+    w = re.sub(r"['’].*$", "", word.replace("İ", "i").lower())
+    return w[:4] if len(w) > 4 else w
+
+
+def item_command(settings, text: str):
+    t = re.sub(r"\s+", " ", text or "").strip(" .!?")
+    m = None if _WHERE.match(t) else _PUT.match(t)
+    if m:
+        item, place, verb = m.group(1).strip(), m.group(2).strip(), m.group(3)
+        if len(item) < 2 or re.fullmatch(r"(bunu|şunu|onu)", item.lower()):
+            return None
+        key = _stem(item.split()[-1])
+        lst = [x for x in items(settings) if not (x.startswith("Eşya:") and _stem(x.split("|")[0][5:].split()[-1]) == key)]
+        lst.append(f"Eşya: {item} | {place} | {verb} | {dt_today()}")
+        _store(settings, lst)
+        return f"Tamam, {item[:1].lower() + item[1:]} {place} {_VERBS.get(verb, verb)}. Sorduğunda söylerim."
+    m = _WHERE.match(t)
+    if m:
+        words = [w for w in re.findall(r"\w+", m.group(1)) if w.lower() not in ("benim", "bizim", "acaba", "şimdi")]
+        if not words:
+            return None
+        key = _stem(words[-1])
+        for x in reversed(items(settings)):
+            if not x.startswith("Eşya:"):
+                continue
+            parts = [p.strip() for p in x[5:].split("|")]
+            if len(parts) >= 3 and any(_stem(w) == key for w in parts[0].split()):
+                when = f" ({parts[3]})" if len(parts) > 3 else ""
+                return f"{parts[0][:1].upper() + parts[0][1:]} {parts[1]} {_VERBS.get(parts[2], parts[2])}{when}."
+        return None
+    return None
+
+
+def dt_today() -> str:
+    import datetime as _dt
+    d = _dt.date.today()
+    months = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
+    return f"{d.day} {months[d.month - 1]}"

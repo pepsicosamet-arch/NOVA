@@ -74,6 +74,20 @@ Kurduktan sonra NOVA yeni sürümleri kendisi bulur. Üst çubukta **"Yeni sür�
 - Harita artık ortada büyük bir ekran olarak açılıyor. Koyu, sokak ve uydu görünümü var.
 - "Konumum" düğmesi, araçla ya da yürüyerek yol tarifi ve WhatsApp'ta paylaşma da eklendi.
 
+**Rutinler ve günlük araçlar**
+- "Günaydın": hava, bugünkü takvim ve kısa bülten tek seferde · "İyi geceler", "İşe başlıyorum", "Eve geldim"
+- Kendi rutinin: "Rutin oluştur: eve geldim dediğimde müzik aç, hava durumunu söyle ve kısa bülten" · "Rutinlerimi söyle"
+- Eşya hafızası: "Anahtarları mutfak çekmecesine koydum" → "Anahtarlarım nerede?"
+- Hesap: "12 çarpı 7 kaç", "200'ün yüzde 18'i", "144'ün karekökü" · "Yazı tura at", "Zar at", "1 ile 100 arasında sayı tut"
+- Odak modu (pomodoro): "Odak modu", "Odak modu 50 dakika"
+- Gece modu: 22:00-07:00 arası kısık ve yavaş konuşma (bilgisayar)
+- Bilgisayar: "Parlaklığı yüzde 60 yap", "Bluetooth / Wi-Fi / ekran / ses ayarlarını aç", "Panodaki metni oku / özetle / çevir"
+
+**Çip geçişleri**
+- Çip değişirken eski çekirdek dönerek içe çöker, ışık patlar, yeni çekirdek açılır; geçiş sesi çalar
+- "Sıradaki çip", "Önceki çip", "Rastgele bir çip"
+- Otomatik çip: "Otomatik çipi aç" (06 NOVA · 10 ORION · 13 ATLAS · 17 LAYRA · 20 PIXEL · 23 NEBULA) ya da "Her gün farklı bir çip"
+
 **Hologram**
 - "Hologramı aç": NOVA çekirdeği, 3D modelin ya da saat hologram görünümünde (tarama çizgileri, parıltı, ışık halkaları); NOVA konuşurken, dinlerken ve düşünürken renk ve hareket değişir
 - "Piramit hologram modu": 4 yönlü görüntü. Telefonu ya da ekranı düz koy, şeffaf piramidi (CD kutusu ya da asetattan yapılabilir) dar ucu aşağıda ortaya yerleştir, odayı karart: görüntü havada süzülür
@@ -94,6 +108,9 @@ Kurduktan sonra NOVA yeni sürümleri kendisi bulur. Üst çubukta **"Yeni sür�
 **Günün bülteni**
 - "Günün bülteni", "Bugün neler oldu?": gündem, ekonomi, dünya, spor, hava ve piyasalar yapay zekâ ile radyo bülteni gibi özetlenip okunur
 - "Her sabah 8'de bülten oku": her gün o saatte kendiliğinden okur (bilgisayar) · "Sabah bültenini kapat"
+- Yerel haberler: bültende şehrinin haberleri de var (Google Haberler)
+- "Spor bülteni", "Ekonomi bülteni", "Son dakika bülteni", "Yapay zekâ hakkında bülten", "Galatasaray ile ilgili haber bülteni"
+- "Kısa bülten", "Uzun bülten", "Bülteni hep kısa yap", "Bültene teknoloji ekle", "Bültenden spor çıkar"
 
 **3D modelleme**
 - "3D araba modeli yap", "Bir deniz feneri modeli oluştur": yapay zekâ nesneyi tasarlar, ekranda döndürülebilir 3D olarak gösterir

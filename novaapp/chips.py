@@ -74,6 +74,52 @@ CHIPS = {
 ORDER = ["nova", "atlas", "lyra", "kronos", "vega", "orion", "nebula", "pixel"]
 
 
+# Otomatik çip: günün saatine göre (başlangıç saati, çip)
+SCHEDULE = [(6, "nova"), (10, "orion"), (13, "atlas"), (17, "lyra"), (20, "pixel"), (23, "nebula")]
+AUTO_NAMES = {"saat": "günün saatine göre", "gun": "her gün farklı"}
+
+
+def scheduled(hour: int) -> str:
+    cid = SCHEDULE[-1][1]
+    for h, c in SCHEDULE:
+        if hour >= h:
+            cid = c
+    return cid
+
+
+def auto_pick(mode: str, now) -> tuple[str, str] | None:
+    """(çip, dilim anahtarı). Dilim değişince çip değişir; arada kullanıcı elle değiştirirse dokunulmaz."""
+    if mode == "saat":
+        cid = scheduled(now.hour)
+        return cid, f"{now:%Y%m%d}-{cid}"
+    if mode == "gun":
+        return ORDER[(now.toordinal() * 7 + 3) % len(ORDER)], f"{now:%Y%m%d}"
+    return None
+
+
+def step(cid: str, d: int) -> str:
+    i = ORDER.index(cid) if cid in ORDER else 0
+    return ORDER[(i + d) % len(ORDER)]
+
+
+def nav_command(n: str):
+    """('step', +1/-1) | ('random',) | ('auto', 'saat'|'gun'|'') | None"""
+    import re
+    if re.search(r"otomatik çip\w* (kapat|durdur|iptal)|çip\w* sabit (kalsın|tut)", n):
+        return ("auto", "")
+    if re.search(r"her gün (farklı|başka|yeni) (bir )?çip", n):
+        return ("auto", "gun")
+    if re.search(r"otomatik çip\w* (aç|başlat|aktif)|çip\w* (saate|güne) göre (değiş|ayarla)|saate göre çip", n):
+        return ("auto", "saat")
+    if re.search(r"(sıradaki|sonraki|bir sonraki|diğer) çip|çip\w* (ilerle|değiştir)$", n):
+        return ("step", 1)
+    if re.search(r"önceki çip|bir önceki çip|çip\w* geri", n):
+        return ("step", -1)
+    if re.search(r"rastgele (bir )?çip|şansıma (bir )?çip|sürpriz çip", n):
+        return ("random",)
+    return None
+
+
 def current_id(settings) -> str:
     cid = (settings.get("chip") or "nova").lower()
     return cid if cid in CHIPS else "nova"

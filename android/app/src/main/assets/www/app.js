@@ -13,7 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const DEF = { gemini_key: "", gemini_model: "gemini-2.5-flash", user_name: "", city: "İstanbul", chip: "nova",
   handsfree: true, show_caption: false, keep_awake: false, pc_first: true, pc_base: "", pc_token: "",
   tuya_key: "", tuya_secret: "", tuya_region: "eu", tuya_device: "",
-  holo_ui: false, provider: "gemini", openai_key: "", openai_model: "gpt-4o-mini", custom_url: "", custom_key: "", custom_model: "", memories: [] };
+  holo_ui: false, chip_auto: "", routines: {}, bulletin_sections: "gundem,yerel,ekonomi,dunya,spor", bulletin_length: "orta", provider: "gemini", openai_key: "", openai_model: "gpt-4o-mini", custom_url: "", custom_key: "", custom_model: "", memories: [] };
 const S = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem("nova") || "{}"); } catch (e) {} return Object.assign({}, DEF, o); })();
 if (!S.v2) { S.handsfree = true; S.v2 = true; try { localStorage.setItem("nova", JSON.stringify(S)); } catch (e) {} }
 function save(patch) { Object.assign(S, patch || {}); try { localStorage.setItem("nova", JSON.stringify(S)); } catch (e) {} }
@@ -91,8 +91,11 @@ const CHIPS = {
     persona: "Enerjik ve esprili bir oyuncu arkadaşsın. Arada oyun dünyasından benzetmeler yaparsın (level atlamak, görev tamamlandı, GG) ama abartmazsın; her zaman doğru ve işe yarar bilgi verirsin.", hi: "PIXEL bağlandı! Hazırsan oyun başlasın." },
 };
 const chip = () => CHIPS[S.chip] || CHIPS.nova;
+let chipReady = false;
 function applyChip(id, announce) {
   if (!CHIPS[id]) id = "nova";
+  if (chipReady && id !== S.chip && CHIPS[S.chip]) chipTransition(S.chip, CHIPS[S.chip].color);
+  chipReady = true;
   save({ chip: id });
   document.body.dataset.chip = id;
   $("#brandName").textContent = CHIPS[id].name;
@@ -406,27 +409,59 @@ function memoryCommand(raw) {
 }
 
 /* ---------- günün haber bülteni ---------- */
-const BULLETIN_SYS = "Sen NOVA'nın haber spikerisin. Sana verilen başlık ve özetlerden, sesli okunacak akıcı bir Türkçe radyo haber bülteni yazarsın. Kurallar: Yalnızca verilen bilgileri kullan; hiçbir ayrıntı, sayı ya da yorum uydurma. Başlıkları kelimesi kelimesine kopyalama, kendi cümlelerinle kısaca anlat. Verilen selamlama ile başla, sonra bölüm bölüm geç (gündem, ekonomi, dünya, spor), hava durumu ve piyasaları da kısaca söyle, kısa bir kapanışla bitir. Her habere bir iki cümle ayır. Toplam 180-260 kelime. Madde işareti, başlık, emoji ya da markdown kullanma; düz paragraflar yaz.";
+const BULLETIN_SYS = "Sen NOVA'nın haber spikerisin. Sana verilen başlık ve özetlerden, sesli okunacak akıcı bir Türkçe radyo haber bülteni yazarsın. Kurallar: Yalnızca verilen bilgileri kullan; hiçbir ayrıntı, sayı ya da yorum uydurma. Başlıkları kelimesi kelimesine kopyalama, kendi cümlelerinle anlat; yer yer kaynağı belirt (ör. 'NTV'nin aktardığına göre'). Verilen selamlamayla başla, bölüm bölüm geç ve bölümler arasında doğal geçiş cümleleri kullan; hava durumu ve piyasalar verildiyse kısaca söyle, kısa bir kapanışla bitir. Aynı olayı anlatan haberleri birleştir. İstenen uzunluğa uy. Madde işareti, başlık, emoji ya da markdown kullanma; düz paragraflar yaz.";
 function greeting() { const h = new Date().getHours(); return h < 5 ? "İyi geceler" : h < 12 ? "Günaydın" : h < 18 ? "İyi günler" : "İyi akşamlar"; }
-async function bulletinReply() {
+const BUL_NAMES = { gundem: "Gündem", sondakika: "Son dakika", ekonomi: "Ekonomi", dunya: "Dünya", spor: "Spor", teknoloji: "Teknoloji", yerel: "Yerel" };
+const BUL_LEN = { kisa: [2, "90-130", 700], orta: [3, "180-260", 1400], uzun: [5, "380-480", 2600] };
+const BUL_CATS = { "son dakika": "sondakika", spor: "spor", ekonomi: "ekonomi", finans: "ekonomi", "dünya": "dunya", teknoloji: "teknoloji", bilim: "teknoloji", "gündem": "gundem", yerel: "yerel", "şehir": "yerel" };
+const BUL_CAT_RE = Object.keys(BUL_CATS).sort((a, b) => b.length - a.length).join("|");
+function bulletinCommand(n) {
+  let m = n.match(new RegExp(`bülten\\p{L}* (${BUL_CAT_RE})\\p{L}* (ekle|kat|koy)`, "u")); if (m) return ["sections+", BUL_CATS[m[1]]];
+  m = n.match(new RegExp(`bülten\\p{L}* (${BUL_CAT_RE})\\p{L}* (çıkar|kaldır|sil)`, "u")); if (m) return ["sections-", BUL_CATS[m[1]]];
+  m = n.match(/bülten\p{L}* (hep |her zaman )?(kısa|orta|uzun|detaylı) (yap|olsun|tut)/u); if (m) return ["length", { "kısa": "kisa", orta: "orta", uzun: "uzun", "detaylı": "uzun" }[m[2]]];
+  const lm = n.match(/(?<!\p{L})(kısa|uzun|detaylı|ayrıntılı)(?!\p{L})/u), length = lm && /bülten/.test(n) ? ({ "kısa": "kisa", uzun: "uzun" }[lm[1]] || "uzun") : "";
+  m = n.match(new RegExp(`(?:^|\\s)(${BUL_CAT_RE})\\p{L}* bülten`, "u")); if (m) return ["play", { sections: [BUL_CATS[m[1]]], length }];
+  m = n.match(/^(?:bana )?(.+?)\s+(?:hakkında|ile ilgili|konulu|üzerine)\s+(?:bir\s+)?(?:haber\s+)?bülten\p{L}*(?:\s+(?:oku|ver|hazırla|yap))?$/u) || n.match(/^(?:bana )?(.+?)\s+haberlerini\s+(?:özetle|bülten\p{L}* yap)$/u);
+  if (m) return ["play", { topic: m[1].trim(), length }];
+  if (/(haber bülten|günün bülten|sabah bülten|akşam bülten|bülten\p{L}* (oku|ver|başlat|aç|dinlet|sun)|bugün neler oldu|dünyada neler oluyor|günün özeti|gündem özeti|haber özeti|haberleri özetle|(kısa|uzun|detaylı|ayrıntılı) bülten)/u.test(n)) return ["play", { length }];
+  return null;
+}
+async function searchNews(q, days = 2) {
+  const key = "q:" + tr(q) + days;
+  if (newsCache[key] && Date.now() - newsCache[key].at < 600e3) return newsCache[key].items;
+  const r = await http(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}+when:${days}d&hl=tr&gl=TR&ceid=TR:tr`).catch(() => ({ status: 0 }));
+  const items = r.status === 200 ? parseFeed(r.body, "Google Haberler").map(x => { const m = x.title.match(/^(.*\S)\s+-\s+([^-]{2,60})$/); return m ? Object.assign(x, { title: m[1], source: m[2].trim() }) : x; }) : [];
+  items.sort((a, b) => b.when - a.when);
+  newsCache[key] = { at: Date.now(), items };
+  return items;
+}
+async function bulletinReply(o = {}) {
   setState("thinking"); caption("Bülteni hazırlıyorum…");
-  const secs = [["gundem", "Gündem", 4], ["ekonomi", "Ekonomi", 3], ["dunya", "Dünya", 3], ["spor", "Spor", 3]];
-  const lists = await Promise.all(secs.map(([c]) => loadNews(c).catch(() => [])));
-  if (!lists.some(l => l.length)) return "Haber kaynaklarına şu an ulaşamadım. Biraz sonra tekrar dene.";
+  const length = BUL_LEN[o.length] ? o.length : (BUL_LEN[S.bulletin_length] ? S.bulletin_length : "orta");
+  const [k, words, tokens] = BUL_LEN[length];
+  const city = S.city || "";
+  const cats = o.sections || (S.bulletin_sections || "gundem,yerel,ekonomi,dunya,spor").split(",").filter(Boolean);
+  const secs = [];
+  if (o.topic) { const items = await searchNews(o.topic); if (items.length) secs.push([o.topic[0].toLocaleUpperCase("tr-TR") + o.topic.slice(1), items.slice(0, Math.max(k + 2, 5))]); }
+  else {
+    const lists = await Promise.all(cats.map(c => c === "yerel" ? (city ? searchNews(city, 1) : Promise.resolve([])) : FEEDS[c] ? loadNews(c).catch(() => []) : Promise.resolve([])));
+    cats.forEach((c, i) => { if (lists[i].length) secs.push([c === "yerel" ? `${city} ve çevresi` : (BUL_NAMES[c] || c), lists[i].slice(0, k + (c === "gundem" ? 1 : 0))]); });
+  }
+  if (!secs.length) return o.topic ? `${o.topic} hakkında son günlerde haber bulamadım.` : "Haber kaynaklarına şu an ulaşamadım. Biraz sonra tekrar dene.";
   let wx = "", fx = "";
-  try { wx = await weatherReply(S.city || "İstanbul", false); } catch (e) {}
-  try { const r = await rates(); if (r.USD) fx = `Piyasalar: Dolar ${fmtTL(r.USD)} lira, Euro ${fmtTL(r.EUR)} lira, gram altın ${fmtTL(r.ALTIN)} lira.`; } catch (e) {}
-  const lines = [`Tarih ve saat: ${new Date().toLocaleString("tr-TR")}. Selamlama: ${greeting()}.`, ""];
-  secs.forEach(([, name, k], i) => {
-    const items = lists[i].slice(0, k); if (!items.length) return;
-    lines.push(`[${name}]`); items.forEach(x => lines.push(`- ${x.title} (${x.src || x.source || ""})${x.desc ? ": " + String(x.desc).slice(0, 240) : ""}`)); lines.push("");
-  });
+  if (!o.topic) {
+    try { wx = await weatherReply(city || "İstanbul", false); } catch (e) {}
+    try { const r = await rates(); if (r.USD) fx = `Piyasalar: Dolar ${fmtTL(r.USD)} lira, Euro ${fmtTL(r.EUR)} lira, gram altın ${fmtTL(r.ALTIN)} lira.`; } catch (e) {}
+  }
+  const kind = o.topic ? `'${o.topic}' konulu özel bülten` : "günün bülteni";
+  const lines = [`Tarih ve saat: ${new Date().toLocaleString("tr-TR")}. Selamlama: ${greeting()}. Bülten türü: ${kind}. Uzunluk: toplam ${words} kelime.`, ""];
+  secs.forEach(([name, items]) => { lines.push(`[${name}]`); items.forEach(x => lines.push(`- ${x.title} (${x.source || ""})`)); lines.push(""); });
   if (wx) lines.push("Hava: " + wx); if (fx) lines.push(fx);
   lines.push("", "Bu malzemeden bülteni yaz.");
-  try { return await brainAsk(lines.join("\n"), { system: BULLETIN_SYS, noHistory: true, noSearch: true, maxTokens: 1400, temperature: .5 }); }
+  try { return await brainAsk(lines.join("\n"), { system: BULLETIN_SYS, noHistory: true, noSearch: true, maxTokens: tokens, temperature: .5 }); }
   catch (e) {
     const out = [`${greeting()}, NOVA haber bülteni.`];
-    secs.forEach(([, name, k], i) => { const items = lists[i].slice(0, k); if (items.length) out.push(name + ".", ...items.map(x => x.title.replace(/[.!?]*$/, "."))); });
+    secs.forEach(([name, items]) => out.push(name + ".", ...items.map(x => x.title.replace(/[.!?]*$/, "."))));
     if (wx) out.push(wx); if (fx) out.push(fx); out.push("Bülten bu kadar.");
     return out.join(" ");
   }
@@ -717,6 +752,80 @@ function stSave() {
   else { const a = document.createElement("a"); a.href = "data:image/png;base64," + b64; a.download = name; a.click(); }
 }
 
+/* ---------- hesap makinesi ve şans ---------- */
+function numTR(x) { x = x.trim(); if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(x)) x = x.replace(/\./g, ""); return x.replace(",", "."); }
+function fmtN(v) { return Math.abs(v - Math.round(v)) < 1e-9 ? Math.round(v).toLocaleString("tr-TR") : v.toLocaleString("tr-TR", { maximumFractionDigits: 4 }); }
+function calcTR(n) {
+  let t = n.replace(/(?<!\p{L})(kaç eder|kaç yapar|kaçtır|kaç|nedir|ne eder|hesapla|sonucu|eşittir)(?!\p{L})|=/gu, " ").replace(/[?.]/g, "").trim();
+  let m = t.match(/^(\d[\d.,]*)'?\p{L}* yüzde (\d[\d.,]*)'?\p{L}*$/u) || t.match(/^yüzde (\d[\d.,]*)'?\p{L}* (\d[\d.,]*)'?\p{L}*$/u);
+  if (m) { let a = +numTR(m[1]), b = +numTR(m[2]); if (t.startsWith("yüzde")) [a, b] = [b, a]; return `${fmtN(a)} sayısının yüzde ${fmtN(b)}'i ${fmtN(a * b / 100)} eder.`; }
+  m = t.match(/^(\d[\d.,]*)'?\p{L}* karekök\p{L}*$/u) || t.match(/^karekök\p{L}* (\d[\d.,]*)$/u);
+  if (m) return `${fmtN(+numTR(m[1]))} sayısının karekökü ${fmtN(Math.sqrt(+numTR(m[1])))}.`;
+  if (!/\d/.test(t) || !/(?<!\p{L})(artı|eksi|çarpı|kere|bölü|üssü)(?!\p{L})|[+\-*/×÷]/u.test(t)) return "";
+  let e = t.replace(/(?<!\p{L})artı(?!\p{L})/gu, "+").replace(/(?<!\p{L})eksi(?!\p{L})/gu, "-").replace(/(?<!\p{L})(çarpı|kere)(?!\p{L})|×/gu, "*").replace(/(?<!\p{L})bölü(?!\p{L})|÷/gu, "/").replace(/(?<!\p{L})üssü(?!\p{L})/gu, "**").replace(/\d[\d.,]*/g, numTR);
+  if (!/^[\d.\s+\-*/()]+$/.test(e) || /\*\*\*/.test(e)) return "";
+  try { const v = Function(`"use strict"; return (${e});`)(); if (!isFinite(v)) return "Sıfıra bölünemez."; return `Sonuç ${fmtN(v)}.`; } catch (x) { return ""; }
+}
+function chanceTR(n) {
+  if (/yazı( mı)? tura|para at/.test(n)) return Math.random() < .5 ? "Yazı geldi." : "Tura geldi.";
+  let m = n.match(/(\d+)?\s*zar at/);
+  if (m) { const k = Math.min(+(m[1] || 1), 6), r = Array.from({ length: k }, () => 1 + Math.floor(Math.random() * 6)); return k === 1 ? `Zar: ${r[0]}.` : `Zarlar: ${r.join(", ")}. Toplam ${r.reduce((a, b) => a + b, 0)}.`; }
+  m = n.match(/(\d+) (?:ile|ve) (\d+) arası\p{L}* (?:bir )?sayı (tut|seç|söyle|ver)/u);
+  if (m) { const [a, b] = [+m[1], +m[2]].sort((x, y) => x - y); return `${a + Math.floor(Math.random() * (b - a + 1))}.`; }
+  if (/(rastgele|bir) sayı (tut|seç|söyle)/.test(n)) return `${1 + Math.floor(Math.random() * 100)}.`;
+  return "";
+}
+
+/* ---------- eşya hafızası: "anahtarları çekmeceye koydum" / "anahtarlarım nerede" ---------- */
+const ITEM_VERBS = { koydum: "koydun", "bıraktım": "bıraktın", "sakladım": "sakladın", "astım": "astın", "yerleştirdim": "yerleştirdin", "park ettim": "park ettin", "kaldırdım": "kaldırdın" };
+const stem4 = w => { w = tr(w).replace(/['’].*$/, ""); return w.length > 4 ? w.slice(0, 4) : w; };
+function itemCommand(raw) {
+  const t = raw.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+  const w = t.match(/^(?:nova[ ,]*)?(.+?)\s+(?:nerede|nerde|nereye (?:koydum|bıraktım|sakladım|park ettim|kaldırdım))$/i);
+  if (w) {
+    const words = (w[1].match(/[\p{L}\d]+/gu) || []).filter(x => !/^(benim|bizim|acaba|şimdi)$/i.test(x)); if (!words.length) return "";
+    const key = stem4(words[words.length - 1]);
+    for (const x of (S.memories || []).slice().reverse()) {
+      if (!x.startsWith("Eşya:")) continue;
+      const p = x.slice(5).split("|").map(y => y.trim());
+      if (p.length >= 3 && p[0].split(/\s+/).some(y => stem4(y) === key)) return `${p[0][0].toLocaleUpperCase("tr-TR") + p[0].slice(1)} ${p[1]} ${ITEM_VERBS[p[2]] || p[2]}${p[3] ? ` (${p[3]})` : ""}.`;
+    }
+    return "";
+  }
+  const m = t.match(/^(?:nova[ ,]*)?(.+?)\s+(\S+(?:\s+\S+){0,3}?(?:[ya]|[ye]|n[ae]|[dt][ae]|nda|nde|içine|üstüne|altına|yanına))\s+(koydum|bıraktım|sakladım|astım|yerleştirdim|park ettim|kaldırdım)$/i);
+  if (!m || /^(bunu|şunu|onu)$/i.test(m[1])) return "";
+  const item = m[1].trim(), key = stem4(item.split(/\s+/).pop());
+  const d = new Date(), when = `${d.getDate()} ${["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"][d.getMonth()]}`;
+  const mem = (S.memories || []).filter(x => !(x.startsWith("Eşya:") && stem4(x.slice(5).split("|")[0].trim().split(/\s+/).pop()) === key));
+  mem.push(`Eşya: ${item} | ${m[2]} | ${m[3]} | ${when}`); save({ memories: mem.slice(-60) });
+  return `Tamam, ${item[0].toLocaleLowerCase("tr-TR") + item.slice(1)} ${m[2]} ${ITEM_VERBS[m[3]] || m[3]}. Sorduğunda söylerim.`;
+}
+
+/* ---------- rutinler: tek cümleyle birden çok iş ---------- */
+const ROUTINES = { "günaydın": ["hava durumu nasıl", "kısa bülten"], "iyi geceler": ["yarın hava nasıl"], "işe başlıyorum": ["odak modu 25 dakika"], "eve geldim": ["hava durumu nasıl", "kısa bülten"] };
+let inRoutine = false;
+async function routineCommand(n) {
+  const all = Object.assign({}, ROUTINES, S.routines || {});
+  let m = n.match(/^(?:yeni )?rutin (?:oluştur|ekle|kur|yap)\p{L}*\s*[:,]?\s*(.+?)\s+(?:dediğimde|deyince|dersem|dediğim zaman)\s+(.+)$/u);
+  if (m) {
+    const steps = m[2].split(/,\s*|\s+(?:ve|sonra|ardından)\s+/).map(x => x.trim()).filter(Boolean).slice(0, 8);
+    save({ routines: Object.assign({}, S.routines || {}, { [m[1].trim()]: steps }) });
+    return `Tamam. '${m[1].trim()}' dediğinde sırasıyla şunları yapacağım: ${steps.join(", ")}.`;
+  }
+  if (/rutin(ler)?(imi|i)? (söyle|listele|neler|göster)|hangi rutinler/.test(n)) return "Rutinlerin: " + Object.keys(all).join(", ") + ". Yeni rutin için 'rutin oluştur: eve geldim dediğimde müzik aç ve kısa bülten' de.";
+  m = n.match(/^(.+?) rutin\p{L}* (sil|kaldır|iptal)\p{L}*$/u);
+  if (m && S.routines && S.routines[m[1]]) { const r = Object.assign({}, S.routines); delete r[m[1]]; save({ routines: r }); return `'${m[1]}' rutinini sildim.`; }
+  const key = n.replace(/^nova[ ,]*/, "").trim();
+  const steps = all[key] || ((m = key.match(/^(.+?) rutin\p{L}* (çalıştır|başlat|yap)$/u)) && all[m[1]]);
+  if (!steps) return undefined;
+  if (inRoutine) return "Bir rutinin içinden başka bir rutin başlatamıyorum.";
+  inRoutine = true;
+  const out = [{ "günaydın": "Günaydın! Güne hazırlanalım.", "iyi geceler": "İyi geceler.", "işe başlıyorum": "Kolay gelsin.", "eve geldim": "Hoş geldin!" }[key] || `${key} rutini başlıyor.`];
+  try { for (const st of steps) { const r = await command(st); if (typeof r === "string" && r) out.push(r); else if (r === undefined) out.push(await brainAsk(st).catch(e => e.message)); } }
+  finally { inRoutine = false; }
+  return out.join(" ");
+}
+
 /* ================= ana akış ================= */
 async function handle(text, spoken) {
   text = (text || "").trim(); if (!text) { setState("idle"); return; }
@@ -744,6 +853,16 @@ async function command(raw) {
   let n = tr(raw).replace(/[.!?]+$/, "").replace(/\s+/g, " ").trim();
   if (/^(dur|sus|yeter|tamam yeter|kes|sessiz ol)$/.test(n)) { stopTalking(); return ""; }
 
+  // çipler arası geçiş: sıradaki / önceki / rastgele / otomatik
+  if (/otomatik çip\p{L}* (kapat|durdur|iptal)|çip\p{L}* sabit (kalsın|tut)/u.test(n)) { save({ chip_auto: "" }); return "Otomatik çip kapalı."; }
+  if (/her gün (farklı|başka|yeni) (bir )?çip/.test(n)) { save({ chip_auto: "gun" }); chipAutoSlot = ""; chipAutoTick(); return "Tamam, her gün farklı bir çiple karşılayacağım."; }
+  if (/otomatik çip\p{L}* (aç|başlat|aktif)|çip\p{L}* (saate|güne) göre|saate göre çip/u.test(n)) { save({ chip_auto: "saat" }); chipAutoSlot = ""; chipAutoTick(); return "Tamam, çip günün saatine göre değişecek: sabah NOVA, 10'da ORION, 13'te ATLAS, 17'de LAYRA, 20'de PIXEL, 23'te NEBULA."; }
+  if (/(sıradaki|sonraki|bir sonraki|diğer) çip|çip\p{L}* (ilerle|değiştir)$|önceki çip|çip\p{L}* geri|rastgele (bir )?çip|şansıma (bir )?çip|sürpriz çip/u.test(n)) {
+    const i = CHIP_ORDER.indexOf(S.chip), L = CHIP_ORDER.length;
+    const id = /önceki|geri/.test(n) ? CHIP_ORDER[(i - 1 + L) % L] : /rastgele|şansıma|sürpriz/.test(n) ? CHIP_ORDER.filter(x => x !== S.chip)[Math.floor(Math.random() * (L - 1))] : CHIP_ORDER[(i + 1) % L];
+    applyChip(id); return CHIPS[id].hi;
+  }
+
   // çip değiştir
   let m = n.match(/(nova|atlas|layra|lyra|leyra|lira|kronos|vega|orion|oryon|nebula|pixel|piksel)('?(ya|ye|a|e|y[ae]))?\s*(geç|değiştir|ol|çipine)/);
   if (m) { const id = { layra: "lyra", leyra: "lyra", lira: "lyra", oryon: "orion", piksel: "pixel" }[m[1]] || m[1]; applyChip(id); return CHIPS[id].hi; }
@@ -754,12 +873,31 @@ async function command(raw) {
 
   // hafıza
   const mr = memoryCommand(raw); if (mr !== undefined) return mr;
+  // eşya hafızası, rutinler, hesap, şans, odak
+  const ir = itemCommand(raw); if (ir) return ir;
+  const rr = await routineCommand(n); if (rr !== undefined) return rr;
+  const cr = calcTR(n) || chanceTR(n); if (cr) return cr;
+  const fm = n.match(/pomodoro|odak (modu|süresi|zamanı)|odaklanmam lazım|çalışma (modu|seansı)/);
+  if (fm) {
+    if (/(kapat|bitir|durdur|iptal)/.test(n)) { const k = timers.length; timers.length = 0; renderTimers(); return k ? "Odak modunu kapattım." : "Açık bir odak süresi yok."; }
+    const mm = n.match(/(\d+) dakika/), min = mm ? Math.max(5, Math.min(120, +mm[1])) : 25;
+    addTimer(min * 60, "Odak süresi bitti. Beş dakika mola ver; hazır olunca 'odak modu' de.");
+    return `Odak modu başladı: ${min} dakika. Bitince haber vereceğim.`;
+  }
 
   // sohbeti sıfırla
   if (/^(nova )?(sohbeti sıfırla|konuşmayı sıfırla|yeni sohbet)$/.test(n)) { history = []; return "Sohbeti sıfırladım."; }
 
   // haber bülteni (yapay zekâ ile özetlenmiş sesli bülten)
-  if (/(haber bülten|günün bülten|sabah bülten|akşam bülten|bülten\p{L}* (oku|ver|başlat|aç|dinlet|sun)|bugün neler oldu|dünyada neler oluyor|günün özeti|gündem özeti|haber özeti|haberleri özetle)/u.test(n)) return bulletinReply();
+  const bc = bulletinCommand(n);
+  if (bc) {
+    if (bc[0] === "sections+" || bc[0] === "sections-") {
+      const cur = (S.bulletin_sections || "gundem,yerel,ekonomi,dunya,spor").split(",").filter(x => x && x !== bc[1]).concat(bc[0] === "sections+" ? [bc[1]] : []);
+      save({ bulletin_sections: cur.join(",") }); return "Tamam. Bülten bölümleri: " + (cur.map(c => BUL_NAMES[c] || c).join(", ") || "hiçbir bölüm") + ".";
+    }
+    if (bc[0] === "length") { save({ bulletin_length: bc[1] }); return { kisa: "Bundan sonra bültenler kısa olacak.", orta: "Bültenler orta uzunlukta olacak.", uzun: "Bundan sonra bültenler daha ayrıntılı olacak." }[bc[1]]; }
+    return bulletinReply(bc[1]);
+  }
 
   // kamera
   if (/kamera(yı|y[ıi])? (aç|başlat|göster)/.test(n)) { camOpen(); return "Kamerayı açtım."; }
@@ -1720,6 +1858,66 @@ function glowAndOrb(g, c, R, lv, acc, br, sleeping) {
   g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.beginPath(); g.arc(c, c, pr * 1.06, 0, 6.283); g.stroke();
 }
 
+/* ---------- çip geçişi: eski çekirdek dönerek içe çöker, ışık patlar, yeni çekirdek açılır ---------- */
+const CHIP_FX = { from: null, fromAcc: "#ffffff", start: -1, dur: 1150 };
+const CHIP_ORDER = ["nova", "atlas", "lyra", "kronos", "vega", "orion", "nebula", "pixel"];
+function chipTransition(fromId, fromAcc) {
+  CHIP_FX.from = fromId; CHIP_FX.fromAcc = fromAcc || "#ffffff"; CHIP_FX.start = performance.now();
+  chipWhoosh();
+}
+function drawChipCore(g, c, R, t, lv, st, acc, br, id, now) {
+  const draw = DRAW[id] || DRAW.nova;
+  const p = CHIP_FX.start < 0 ? 1 : (now - CHIP_FX.start) / CHIP_FX.dur;
+  if (p >= 1 || !CHIP_FX.from || !DRAW[CHIP_FX.from]) { draw(g, c, R, t, lv, st, acc, br); return; }
+  const ease = x => 1 - Math.pow(1 - x, 3);
+  if (p < .45) {
+    const q = p / .45, s = 1 - ease(q) * .85;
+    g.save(); g.globalAlpha = 1 - q * .55; g.translate(c, c); g.rotate(q * 1.8); g.scale(s, s); g.translate(-c, -c);
+    DRAW[CHIP_FX.from](g, c, R, t, Math.min(1, lv + q * .7), st, CHIP_FX.fromAcc, br); g.restore();
+  } else {
+    const q = (p - .45) / .55, s = .12 + ease(q) * .88;
+    g.save(); g.globalAlpha = Math.min(1, q * 1.7); g.translate(c, c); g.rotate((1 - ease(q)) * -1.4); g.scale(s, s); g.translate(-c, -c);
+    draw(g, c, R, t, Math.min(1, lv + (1 - q) * .6), st, acc, br); g.restore();
+  }
+  const fl = Math.max(0, 1 - Math.abs(p - .45) / .16);                 // ortada beyaz flaş
+  if (fl > 0) {
+    const gr = g.createRadialGradient(c, c, 0, c, c, R * 1.8);
+    gr.addColorStop(0, `rgba(255,255,255,${.95 * fl})`); gr.addColorStop(.4, hexA(acc, .5 * fl)); gr.addColorStop(1, hexA(acc, 0));
+    g.fillStyle = gr; g.beginPath(); g.arc(c, c, R * 1.8, 0, 6.283); g.fill();
+  }
+  for (let k = 0; k < 3; k++) {                                           // yayılan şok halkaları
+    const q = (p - .42 - k * .08) / .5; if (q <= 0 || q >= 1) continue;
+    g.strokeStyle = hexA(k === 1 ? CHIP_FX.fromAcc : acc, (1 - q) * .85); g.lineWidth = 3.5 * (1 - q) + .5;
+    g.beginPath(); g.arc(c, c, R * (.35 + ease(q) * 2.6), 0, 6.283); g.stroke();
+  }
+  if (p > .42 && p < .97) {                                               // parçacık patlaması
+    const q = (p - .42) / .55;
+    for (let i = 0; i < 48; i++) {
+      const a = seeds[i] * 6.283, d = R * (.25 + ease(q) * (1.6 + seeds[(i + 48) % seeds.length] * 1.4));
+      g.fillStyle = hexA(i % 3 ? acc : CHIP_FX.fromAcc, (1 - q) * .95);
+      const z = 3.2 * (1 - q) + .8; g.fillRect(c + Math.cos(a) * d - z / 2, c + Math.sin(a) * d - z / 2, z, z);
+    }
+  }
+}
+/* Geçiş sesi: yükselip alçalan "vuuş" ve kısa bir çan */
+function chipWhoosh() {
+  try {
+    const ac = chipWhoosh.ac || (chipWhoosh.ac = new (window.AudioContext || window.webkitAudioContext)());
+    if (ac.state === "suspended") ac.resume();
+    const now = ac.currentTime, len = .9;
+    const buf = ac.createBuffer(1, Math.round(ac.sampleRate * len), ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const src = ac.createBufferSource(); src.buffer = buf;
+    const bp = ac.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(300, now); bp.frequency.exponentialRampToValueAtTime(2800, now + .42); bp.frequency.exponentialRampToValueAtTime(500, now + len);
+    const gn = ac.createGain(); gn.gain.setValueAtTime(0, now); gn.gain.linearRampToValueAtTime(.16, now + .4); gn.gain.exponentialRampToValueAtTime(.001, now + len);
+    src.connect(bp); bp.connect(gn); gn.connect(ac.destination); src.start(now); src.stop(now + len);
+    const o = ac.createOscillator(), og = ac.createGain(); o.type = "sine";
+    o.frequency.setValueAtTime(880, now + .5); o.frequency.exponentialRampToValueAtTime(1320, now + .75);
+    og.gain.setValueAtTime(0, now + .5); og.gain.linearRampToValueAtTime(.08, now + .53); og.gain.exponentialRampToValueAtTime(.001, now + 1.2);
+    o.connect(og); og.connect(ac.destination); o.start(now + .5); o.stop(now + 1.25);
+  } catch (e) {}
+}
 function frame(now) {
   const t = (now - t0) / 1000; frameN++;
   sg.clearRect(0, 0, innerWidth, innerHeight);
@@ -1734,8 +1932,7 @@ function frame(now) {
     else if (state === "listening" || state === "hearing") target = micLevel;
     else if (state === "thinking") target = .25 + .15 * Math.sin(t * 6);
     smooth += (target - smooth) * .22;
-    const draw = DRAW[S.chip] || DRAW.nova;
-    draw(g, size / 2, size * .2, t, smooth, state === "idle" ? "listening" : state, accCache, 1);
+    drawChipCore(g, size / 2, size * .2, t, smooth, state === "idle" ? "listening" : state, accCache, 1, S.chip, now);
   }
   if (view === "chips" && frameN % 2 === 0) for (const cv of $$("#chipGrid canvas")) {
     const w = cv.clientWidth; if (!w) continue;
@@ -1749,6 +1946,20 @@ function frame(now) {
 
 /* ================= başlangıç ================= */
 buildChips(); buildTV(); applyChip(S.chip); renderTimers(); renderNotes(); fillSettings();
+/* otomatik çip: saat dilimi ya da gün değişince */
+let chipAutoSlot = "";
+function chipAutoTick() {
+  const mode = S.chip_auto; if (!mode) return;
+  const d = new Date(), day = `${d.getFullYear()}${d.getMonth()}${d.getDate()}`;
+  let id;
+  if (mode === "saat") { const sch = [[6, "nova"], [10, "orion"], [13, "atlas"], [17, "lyra"], [20, "pixel"], [23, "nebula"]]; id = sch[sch.length - 1][1]; for (const [h, c] of sch) if (d.getHours() >= h) id = c; }
+  else { const ord = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(1970, 0, 1)) / 864e5) + 719163; id = CHIP_ORDER[(ord * 7 + 3) % CHIP_ORDER.length]; }
+  const slot = day + id;
+  if (slot === chipAutoSlot) return;
+  chipAutoSlot = slot;
+  if (id !== S.chip && state !== "speaking") { applyChip(id); toast("Otomatik çip: " + CHIPS[id].name); }
+}
+chipAutoTick(); setInterval(chipAutoTick, 30000);
 $("#verText").textContent = $("#aboutVer").textContent = "NOVA " + (N ? N.version() : "web") + " · Android · Samet Şahin";
 if (N && innerWidth >= 880) document.body.classList.add("tablet");
 N && N.keepAwake(!!S.keep_awake);

@@ -21,8 +21,12 @@ DEFAULTS = {
     "custom_model": "llama3.1",
     "memories": "",                    # kullanıcının "hatırla" dediği bilgiler (satır satır)
     "bulletin_time": "",               # "08:00" → her gün o saatte haber bülteni
+    "bulletin_sections": "gundem,yerel,ekonomi,dunya,spor",   # bülten bölümleri (sırasıyla)
+    "bulletin_length": "orta",         # kisa | orta | uzun
     "brand_handle": "",                # sosyal medya tasarımlarının köşesinde görünen hesap adı
     "holo_ui": False,                  # JARVIS tarzı hologram arayüz teması
+    "night_mode": False,               # gece 22-07 arası kısık ve yavaş konuşma
+    "routines": "",                    # kullanıcının rutinleri (JSON: {"eve geldim": ["müzik aç", ...]})
     "web_search": True,                # Gemini: Google Arama ile güncel bilgi
     "voice": "tr-TR-AhmetNeural",
     "rate": 0,                         # yüzde, -40..+40
@@ -38,6 +42,7 @@ DEFAULTS = {
     # Çipler (kişilikler): nova | atlas | lyra | kronos | vega | orion | nebula | pixel
     "chip": "nova",
     "chip_voice": True,                # çipin kendi sesini ve ses efektini kullan
+    "chip_auto": "",                   # "" | "saat" (günün saatine göre) | "gun" (her gün farklı)
     "chip_name_nova": "",
     "chip_name_atlas": "",
     "chip_name_lyra": "",

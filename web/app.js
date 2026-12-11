@@ -85,14 +85,14 @@ function toast(text, kind) {
 }
 
 /* ================= ses çalma ================= */
-let actx = null, analyser = null, current = null, levelBuf = null;
+let actx = null, analyser = null, master = null, current = null, levelBuf = null;
 function audioCtx() {
   if (!actx) {
     actx = new (window.AudioContext || window.webkitAudioContext)();
     analyser = actx.createAnalyser();
     analyser.fftSize = 512;
     levelBuf = new Uint8Array(analyser.fftSize);
-    analyser.connect(actx.destination);
+    master = actx.createGain(); analyser.connect(master); master.connect(actx.destination);
   }
   if (actx.state === "suspended") actx.resume();
   return actx;
@@ -121,9 +121,11 @@ function playNext() {
   const ev = speechQueue.shift();
   if (!ev) return;
   playing = true;
+  const vol = typeof ev.vol === "number" ? ev.vol : 1;
+  if (master) master.gain.value = vol;
   if (ev.audio) {
     const plain = () => {                      // yedek: düz <audio> ile çal
-      const a = new Audio("data:audio/mpeg;base64," + ev.audio);
+      const a = new Audio("data:audio/mpeg;base64," + ev.audio); a.volume = vol;
       current = { pause: () => { a.onended = null; a.pause(); } };
       a.onended = chunkEnded; a.onerror = chunkEnded;
       a.play().catch(() => { toast("Sesi duymak için pencereye bir kez tıkla."); chunkEnded(); });
@@ -142,7 +144,7 @@ function playNext() {
     return;
   }
   if (window.speechSynthesis) {               // yedek: Windows'un kendi sesi
-    const u = new SpeechSynthesisUtterance(ev.text);
+    const u = new SpeechSynthesisUtterance(ev.text); u.volume = vol;
     u.lang = ev.lang || "tr-TR";
     u.onend = chunkEnded; u.onerror = chunkEnded;
     current = { pause: () => { u.onend = null; speechSynthesis.cancel(); } };
@@ -760,8 +762,11 @@ function renderTv(list) {
 /* ---------- çipler ---------- */
 let chipId = "nova", chipList = [];
 const CHIP_COLORS = { nova: "#5fe3ff", atlas: "#ffc35c", lyra: "#ff8ac0", kronos: "#ff4d4d", vega: "#4dffc3", orion: "#9fc4ff", nebula: "#b98cff", pixel: "#b6ff3b" };
+let chipReady = false;
 function applyChip(chip, list) {
   if (!chip) return;
+  if (chipReady && chip.id !== chipId) chipTransition(chipId, CHIP_COLORS[chipId] || accCache);
+  chipReady = true;
   chipId = chip.id; if (list) chipList = list;
   document.body.dataset.chip = chip.id;
   $("#brandName").textContent = chip.name;
@@ -1439,6 +1444,66 @@ const DRAW = {
     }
   },
 };
+/* ---------- çip geçişi: eski çekirdek dönerek içe çöker, ışık patlar, yeni çekirdek açılır ---------- */
+const CHIP_FX = { from: null, fromAcc: "#ffffff", start: -1, dur: 1150 };
+const CHIP_ORDER = ["nova", "atlas", "lyra", "kronos", "vega", "orion", "nebula", "pixel"];
+function chipTransition(fromId, fromAcc) {
+  CHIP_FX.from = fromId; CHIP_FX.fromAcc = fromAcc || "#ffffff"; CHIP_FX.start = performance.now();
+  chipWhoosh();
+}
+function drawChipCore(g, c, R, t, lv, st, acc, br, id, now) {
+  const draw = DRAW[id] || DRAW.nova;
+  const p = CHIP_FX.start < 0 ? 1 : (now - CHIP_FX.start) / CHIP_FX.dur;
+  if (p >= 1 || !CHIP_FX.from || !DRAW[CHIP_FX.from]) { draw(g, c, R, t, lv, st, acc, br); return; }
+  const ease = x => 1 - Math.pow(1 - x, 3);
+  if (p < .45) {
+    const q = p / .45, s = 1 - ease(q) * .85;
+    g.save(); g.globalAlpha = 1 - q * .55; g.translate(c, c); g.rotate(q * 1.8); g.scale(s, s); g.translate(-c, -c);
+    DRAW[CHIP_FX.from](g, c, R, t, Math.min(1, lv + q * .7), st, CHIP_FX.fromAcc, br); g.restore();
+  } else {
+    const q = (p - .45) / .55, s = .12 + ease(q) * .88;
+    g.save(); g.globalAlpha = Math.min(1, q * 1.7); g.translate(c, c); g.rotate((1 - ease(q)) * -1.4); g.scale(s, s); g.translate(-c, -c);
+    draw(g, c, R, t, Math.min(1, lv + (1 - q) * .6), st, acc, br); g.restore();
+  }
+  const fl = Math.max(0, 1 - Math.abs(p - .45) / .16);                 // ortada beyaz flaş
+  if (fl > 0) {
+    const gr = g.createRadialGradient(c, c, 0, c, c, R * 1.8);
+    gr.addColorStop(0, `rgba(255,255,255,${.95 * fl})`); gr.addColorStop(.4, hexA(acc, .5 * fl)); gr.addColorStop(1, hexA(acc, 0));
+    g.fillStyle = gr; g.beginPath(); g.arc(c, c, R * 1.8, 0, 6.283); g.fill();
+  }
+  for (let k = 0; k < 3; k++) {                                           // yayılan şok halkaları
+    const q = (p - .42 - k * .08) / .5; if (q <= 0 || q >= 1) continue;
+    g.strokeStyle = hexA(k === 1 ? CHIP_FX.fromAcc : acc, (1 - q) * .85); g.lineWidth = 3.5 * (1 - q) + .5;
+    g.beginPath(); g.arc(c, c, R * (.35 + ease(q) * 2.6), 0, 6.283); g.stroke();
+  }
+  if (p > .42 && p < .97) {                                               // parçacık patlaması
+    const q = (p - .42) / .55;
+    for (let i = 0; i < 48; i++) {
+      const a = seeds[i] * 6.283, d = R * (.25 + ease(q) * (1.6 + seeds[(i + 48) % seeds.length] * 1.4));
+      g.fillStyle = hexA(i % 3 ? acc : CHIP_FX.fromAcc, (1 - q) * .95);
+      const z = 3.2 * (1 - q) + .8; g.fillRect(c + Math.cos(a) * d - z / 2, c + Math.sin(a) * d - z / 2, z, z);
+    }
+  }
+}
+/* Geçiş sesi: yükselip alçalan "vuuş" ve kısa bir çan */
+function chipWhoosh() {
+  try {
+    const ac = chipWhoosh.ac || (chipWhoosh.ac = new (window.AudioContext || window.webkitAudioContext)());
+    if (ac.state === "suspended") ac.resume();
+    const now = ac.currentTime, len = .9;
+    const buf = ac.createBuffer(1, Math.round(ac.sampleRate * len), ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const src = ac.createBufferSource(); src.buffer = buf;
+    const bp = ac.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(300, now); bp.frequency.exponentialRampToValueAtTime(2800, now + .42); bp.frequency.exponentialRampToValueAtTime(500, now + len);
+    const gn = ac.createGain(); gn.gain.setValueAtTime(0, now); gn.gain.linearRampToValueAtTime(.16, now + .4); gn.gain.exponentialRampToValueAtTime(.001, now + len);
+    src.connect(bp); bp.connect(gn); gn.connect(ac.destination); src.start(now); src.stop(now + len);
+    const o = ac.createOscillator(), og = ac.createGain(); o.type = "sine";
+    o.frequency.setValueAtTime(880, now + .5); o.frequency.exponentialRampToValueAtTime(1320, now + .75);
+    og.gain.setValueAtTime(0, now + .5); og.gain.linearRampToValueAtTime(.08, now + .53); og.gain.exponentialRampToValueAtTime(.001, now + 1.2);
+    o.connect(og); og.connect(ac.destination); o.start(now + .5); o.stop(now + 1.25);
+  } catch (e) {}
+}
 function glowAndOrb(g, c, R, lv, acc, br, sleeping) {
   const glowR = R * (1.6 + lv * .5);
   const glow = g.createRadialGradient(c, c, R * .2, c, c, glowR);
@@ -1484,7 +1549,7 @@ function frame(now) {
   const sleeping = state === "sleeping";
   const breathe = sleeping ? .5 + .5 * Math.sin(t * .9) : 1;
 
-  DRAW[chipId] ? DRAW[chipId](g, c, R, t, smooth, state, acc, breathe) : DRAW.nova(g, c, R, t, smooth, state, acc, breathe);
+  drawChipCore(g, c, R, t, smooth, state, acc, breathe, chipId, now);
 
   // çip kartlarındaki küçük önizlemeler
   if (activeTab === "chips" && accFrame % 2 === 0) {

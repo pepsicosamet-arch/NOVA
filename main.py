@@ -32,7 +32,7 @@ from novaapp import server as ui  # noqa: E402
 from novaapp import updater, widgets  # noqa: E402
 from novaapp import chips  # noqa: E402
 from novaapp import memory  # noqa: E402
-from novaapp import bulletin, model3d, studio, hologram  # noqa: E402
+from novaapp import bulletin, model3d, studio, hologram, tools  # noqa: E402
 from novaapp import social  # noqa: E402
 from novaapp import extras, tv  # noqa: E402
 from novaapp import smarthome  # noqa: E402
@@ -167,6 +167,7 @@ class Nova:
         threading.Thread(target=self._stats_loop, daemon=True).start()
         threading.Thread(target=self._calendar_loop, daemon=True, name="nova-takvim").start()
         threading.Thread(target=self._bulletin_loop, daemon=True, name="nova-bulten").start()
+        threading.Thread(target=self._chip_auto_loop, daemon=True, name="nova-cip").start()
         threading.Thread(target=self._update_check, daemon=True, name="nova-guncelleme").start()
         if self.settings.get("phone_enabled"):
             self.phone.start()
@@ -308,6 +309,22 @@ class Nova:
         else:
             self.emit("user", text=text)
 
+        nav = chips.nav_command(n)
+        if nav:
+            if nav[0] == "auto":
+                self.settings.update({"chip_auto": nav[1]})
+                self._chip_slot = None
+                if not nav[1]:
+                    return self.say("Otomatik çip kapalı. Çip artık sen değiştirene kadar aynı kalacak.")
+                sched = ", ".join(f"{h:02d}:00 {chips.name(self.settings, c)}" for h, c in chips.SCHEDULE)
+                return self.say("Tamam, her gün farklı bir çiple karşılayacağım." if nav[1] == "gun"
+                                else f"Tamam, çip günün saatine göre değişecek: {sched}.")
+            import random as _r
+            cur = chips.current_id(self.settings)
+            cid = chips.step(cur, nav[1]) if nav[0] == "step" else _r.choice([c for c in chips.ORDER if c != cur])
+            self.set_chip(cid)
+            return self.say(chips.get(self.settings)["greeting"])
+
         if re.search(r"(çip(i|ini)?|kişiliğ(i|ini)|moda?|sese)? ?(geç|değiştir|aktif et|yükle|çalıştır|olsun)$", n) \
                 and (re.search(r"\bçip|kişilik|mod", n) or re.search(r"'?(e|a|ye|ya) geç$", n)):
             cid = chips.find(self.settings, n)
@@ -351,6 +368,19 @@ class Nova:
             mem = memory.command(self.settings, text)
             if mem:
                 return self.say(mem)
+            # --- eşya hafızası, rutinler ve günlük araçlar ---
+            it = memory.item_command(self.settings, text)
+            if it:
+                return self.say(it)
+            rt = tools.routine_command(self.settings, n)
+            if rt:
+                return self.run_routine(rt)
+            quick = tools.calc(n) or tools.chance(n)
+            if quick:
+                return self.say(quick)
+            if tools.focus(n) or tools.night_command(n) is not None or tools.settings_page(n) \
+                    or tools.brightness_command(n) or tools.clipboard_command(n):
+                return self.tool_command(n)
             # --- haber bülteni ---
             b = bulletin.command(n)
             if b:
@@ -360,7 +390,17 @@ class Nova:
                 if b[0] == "off":
                     self.settings.update({"bulletin_time": ""})
                     return self.say("Tamam, otomatik bülteni kapattım.")
-                return self.play_bulletin()
+                if b[0] in ("sections+", "sections-"):
+                    cur = bulletin.options(self.settings)["sections"]
+                    cur = [c for c in cur if c != b[1]] + ([b[1]] if b[0] == "sections+" else [])
+                    self.settings.update({"bulletin_sections": ",".join(cur)})
+                    names = ", ".join(bulletin.CAT_NAMES.get(c, c) for c in cur) or "hiçbir bölüm"
+                    return self.say(f"Tamam. Bülten bölümleri: {names}.")
+                if b[0] == "length":
+                    self.settings.update({"bulletin_length": b[1]})
+                    return self.say({"kisa": "Bundan sonra bültenler kısa olacak.", "orta": "Bültenler orta uzunlukta olacak.",
+                                     "uzun": "Bundan sonra bültenler daha ayrıntılı olacak."}[b[1]])
+                return self.play_bulletin(override=b[1])
             # --- 3D modelleme ---
             if re.search(r"^(3 ?d )?model(i|imi)? (kaydet|indir|dışa aktar)", n):
                 self.emit("model3d", action="save")
@@ -691,23 +731,97 @@ class Nova:
             log.info("Yeni sürüm: %s", info.get("latest"))
             self.emit("update", **info)
 
-    # ---------------- haber bülteni ----------------
-    def play_bulletin(self, auto=False):
-        """Günün bülteni: başlıkları topla, yapay zekâ radyo spikeri gibi özetlesin, akışla oku."""
-        self.set_state("thinking", "Bülteni hazırlıyorum")
-        data = bulletin.gather(self.settings.get("city") or "")
-        if not data["sections"]:
-            return self.say("Haber kaynaklarına şu an ulaşamadım. Biraz sonra tekrar dene.")
-        first = data["sections"][0]
+    # ---------------- rutinler ve araçlar ----------------
+    def run_routine(self, rt):
+        kind = rt[0]
+        if kind == "saved":
+            return self.say(f"Tamam. '{rt[1]}' dediğinde sırasıyla şunları yapacağım: {', '.join(rt[2])}.")
+        if kind == "deleted":
+            return self.say(f"'{rt[1]}' rutinini sildim.")
+        if kind == "list":
+            names = ", ".join(rt[1].keys())
+            return self.say(f"Rutinlerin: {names}. Yeni rutin için 'rutin oluştur: eve geldim dediğimde müzik aç ve "
+                            "hava durumunu söyle' gibi söyleyebilirsin.")
+        if getattr(self, "_in_routine", False):
+            return self.say("Bir rutinin içinden başka bir rutin başlatamıyorum.")
+        name, steps, g = rt[1], rt[2], self.gen
+        opener = {"günaydın": "Günaydın! Güne hazırlanalım.", "iyi geceler": "İyi geceler. Yarına bir bakalım.",
+                  "işe başlıyorum": "Kolay gelsin, hadi başlayalım.", "eve geldim": "Hoş geldin!"}
+        self.say(opener.get(name, f"{name.capitalize()} rutini başlıyor."))
+        self._in_routine = True
         try:
-            news = widgets.news(first["cat"])
-            self.emit("news_show", category=first["cat"], name="Günün bülteni", items=news["items"][:12])
-        except Exception:
-            pass
+            for step in steps[:8]:
+                if self.gen != g:                      # kullanıcı araya girdi: rutini bırak
+                    break
+                self._process("text", step)
+        finally:
+            self._in_routine = False
+
+    def tool_command(self, n):
+        """Odak, gece modu, Windows ayarları, parlaklık, pano. Komut değilse None."""
+        fo = tools.focus(n)
+        if fo:
+            if fo[1] == 0:
+                c = self.cancel_timers()
+                return self.say("Odak modunu kapattım." if c else "Açık bir odak süresi yok.")
+            self.add_timer(fo[1] * 60, "Odak süresi bitti. Beş dakika mola ver; hazır olunca 'odak modu' de.")
+            return self.say(f"Odak modu başladı: {fo[1]} dakika. Telefonu bir kenara koy, bitince haber vereceğim.")
+        nm = tools.night_command(n)
+        if nm is not None:
+            self.settings.update({"night_mode": nm})
+            return self.say("Gece modu açık. Saat 22 ile 07 arasında daha kısık ve yavaş konuşacağım." if nm
+                            else "Gece modunu kapattım.")
+        sp = tools.settings_page(n)
+        if sp:
+            ok = tools.open_settings_page(sp[0])
+            return self.say(f"{sp[1].capitalize()} ayarlarını açtım." if ok else "Bu ayar sayfasını açamadım.")
+        br = tools.brightness_command(n)
+        if br:
+            cur = tools.get_brightness()
+            if cur is None:
+                return self.say("Bu ekranın parlaklığını buradan ayarlayamıyorum. Harici monitörlerde parlaklık "
+                                "monitörün kendi düğmelerinden ayarlanır.")
+            pct = br[1] if br[0] == "set" else max(0, min(100, cur + (20 if br[0] == "up" else -20)))
+            ok = tools.set_brightness(pct)
+            return self.say(f"Parlaklık yüzde {pct}." if ok else "Parlaklığı değiştiremedim.")
+        cb = tools.clipboard_command(n)
+        if cb:
+            txt = tools.clipboard_text().strip()
+            if not txt:
+                return self.say("Panoda metin yok. Önce bir metni seçip Ctrl+C ile kopyala.")
+            if cb == "read":
+                return self.say(txt[:1500] + (" ... Metnin devamı uzun, burada bırakıyorum." if len(txt) > 1500 else ""))
+            if not self.brain.ready():
+                return self.say("Bunun için önce Ayarlar'dan bir yapay zekâ bağlaman gerekiyor.")
+            task = {"summary": "Aşağıdaki metni 3-5 cümleyle Türkçe özetle.",
+                    "translate": "Aşağıdaki metni Türkçeye çevir; metin zaten Türkçeyse İngilizceye çevir. Yalnızca çeviriyi yaz.",
+                    "explain": "Aşağıdaki metni sade ve kısa bir Türkçeyle açıkla."}[cb]
+            self.set_state("thinking", "Metne bakıyorum")
+            return self.ask_and_say(f"{task}\n\n{txt[:8000]}", history=False, remember=False, search=False,
+                                    max_tokens=1500)
+        return None
+
+    # ---------------- haber bülteni ----------------
+    def play_bulletin(self, auto=False, override=None):
+        """Bülten: başlıkları topla, yapay zekâ radyo spikeri gibi özetlesin, akışla oku.
+        override: {"sections": [...]} tek kategori, {"topic": "..."} konu bülteni, {"length": "kisa|orta|uzun"}"""
+        opts = bulletin.options(self.settings, override)
+        self.set_state("thinking", "Bülteni hazırlıyorum")
+        data = bulletin.gather(self.settings.get("city") or "", opts)
+        if not data["sections"]:
+            if opts.get("topic"):
+                return self.say(f"{opts['topic']} hakkında son günlerde haber bulamadım.")
+            return self.say("Haber kaynaklarına şu an ulaşamadım. Biraz sonra tekrar dene.")
+        # ekranda: bültendeki bütün haberler, kaynaklarıyla
+        shown = [it for sec in data["sections"] for it in sec["items"]][:16]
+        title = f"{opts['topic'].capitalize()} bülteni" if opts.get("topic") else \
+            (data["sections"][0]["name"] + " bülteni" if override and override.get("sections") else "Günün bülteni")
+        self.emit("news_show", category=data["sections"][0]["cat"], name=title, items=shown)
         if not self.brain.ready():
             return self.say(bulletin.fallback_text(data))
+        tokens = {"kisa": 700, "orta": 1400, "uzun": 2600}[opts["length"]]
         return self.ask_and_say(bulletin.prompt(data), system=bulletin.SYSTEM, history=False,
-                                remember=False, search=False, max_tokens=1400, temperature=0.5)
+                                remember=False, search=False, max_tokens=tokens, temperature=0.5)
 
     def _bulletin_loop(self):
         """Ayarlanan saatte (ör. her sabah 08:00) bülteni kendiliğinden oku."""
@@ -953,12 +1067,14 @@ class Nova:
             if i == 0:
                 self.set_state("speaking")
             voice, pitch, rate, fx = chips.voice(self.settings)
-            audio = tts.synth(chunk, voice, rate, pitch)
+            night = tools.night_active(self.settings)
+            audio = tts.synth(chunk, voice, rate - (8 if night else 0), pitch)
             if local:
                 tts.play_local(audio, self.speaking)
             else:
                 self.emit("speak", text=chunk, audio=base64.b64encode(audio).decode() if audio else None,
-                          lang=self.settings.get("language"), first=(i == 0), final=False, fx=fx)
+                          lang=self.settings.get("language"), first=(i == 0), final=False, fx=fx,
+                          vol=0.4 if night else 1.0)
             i += 1
         text = full_text or " ".join(said)
         self.last_said = text
@@ -1149,6 +1265,25 @@ class Nova:
         self.emit("chip", chip=chips.get(self.settings), chips=chips.public(self.settings))
         log.info("Çip: %s", cid)
         return True
+
+    def _chip_auto_loop(self):
+        """Otomatik çip: saat dilimi (ya da gün) değişince çipi değiştir; arada elle seçilene dokunma."""
+        self._chip_slot = None
+        while True:
+            try:
+                pick = chips.auto_pick(self.settings.get("chip_auto") or "", dt.datetime.now())
+                if pick:
+                    cid, slot = pick
+                    if slot != self._chip_slot:
+                        first = self._chip_slot is None
+                        self._chip_slot = slot
+                        if cid != chips.current_id(self.settings) and not self.speaking.is_set():
+                            self.set_chip(cid)
+                            if not first:
+                                self.emit("toast", text=f"Otomatik çip: {chips.name(self.settings, cid)}", kind="")
+            except Exception:
+                log.exception("Otomatik çip")
+            time.sleep(30)
 
     # ---------------- sistem bilgisi ----------------
     def _stats_loop(self):

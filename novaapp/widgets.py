@@ -128,6 +128,40 @@ def news(category="gundem", limit=25):
     return {"category": category, "name": NEWS_NAMES[category], "items": items, "ok": bool(items)}
 
 
+def news_search(query: str, limit=12, days=2):
+    """Google Haberler'de konu ya da şehir araması (son birkaç gün). Başlıktaki ' - Kaynak' ekini ayırır."""
+    from urllib.parse import quote
+    query = (query or "").strip()
+    if not query:
+        return {"category": "konu", "name": "", "items": [], "ok": False}
+
+    def load():
+        url = (f"https://news.google.com/rss/search?q={quote(query)}+when:{days}d"
+               "&hl=tr&gl=TR&ceid=TR:tr")
+        try:
+            r = requests.get(url, headers=UA, timeout=10)
+            r.raise_for_status()
+            items = parse_feed(r.content, "Google Haberler")
+        except Exception as e:
+            log.warning("Haber araması yapılamadı (%s): %s", query, e)
+            return []
+        out, seen = [], set()
+        for it in items:
+            m = re.match(r"^(.*\S)\s+-\s+([^-]{2,60})$", it["title"])
+            if m:
+                it["title"], it["source"] = m.group(1), m.group(2).strip()
+            it["desc"] = "" if it["desc"].startswith(it["title"][:30]) else it["desc"]
+            key = it["title"].lower()[:60]
+            if key not in seen:
+                seen.add(key)
+                out.append(it)
+        out.sort(key=lambda i: i["ts"] or 0, reverse=True)
+        return out[:limit]
+
+    items = cached(f"gnews:{query.lower()}:{days}", 600, load)
+    return {"category": "konu", "name": query, "items": items, "ok": bool(items)}
+
+
 # ======================= MÜZİK =======================
 BROWSER_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                             "Chrome/130.0 Safari/537.36", "Accept-Language": "tr-TR,tr;q=0.9"}

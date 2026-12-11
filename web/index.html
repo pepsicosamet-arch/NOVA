@@ -294,6 +294,10 @@
       <li><q>Güncellemeleri kontrol et</q></li>
       <li><q>Günün bülteni</q> · <q>Bugün neler oldu?</q> · <q>Her sabah 8'de bülten oku</q></li>
       <li><q>Instagram için zeytinyağı paylaşımı tasarla</q> · <q>Kampanya için hikâye hazırla</q> · <q>YouTube kapağı yap: …</q></li>
+      <li><q>Günaydın</q> · <q>İyi geceler</q> · <q>Rutin oluştur: eve geldim dediğimde müzik aç ve kısa bülten</q></li>
+      <li><q>Anahtarları çekmeceye koydum</q> · <q>Anahtarlarım nerede?</q> · <q>Odak modu</q> · <q>Gece modunu aç</q></li>
+      <li><q>12 çarpı 7 kaç?</q> · <q>Yazı tura at</q> · <q>Parlaklığı yüzde 60 yap</q> · <q>Bluetooth ayarlarını aç</q> · <q>Panodaki metni özetle</q></li>
+      <li><q>Spor bülteni</q> · <q>Yapay zekâ hakkında bülten</q> · <q>Kısa bülten</q> · <q>Bültene teknoloji ekle</q> · <q>Sıradaki çip</q> · <q>Otomatik çipi aç</q></li>
       <li><q>Hologramı aç</q> · <q>Piramit hologram modu</q> · <q>Modeli hologram olarak göster</q> · <q>Hologram arayüzünü aç</q></li>
       <li><q>Zeytinyağı için reels senaryosu yaz</q> · <q>Yoruma cevap yaz: …</q> · <q>Tüm formatlarda kaydet</q></li>
       <li><q>Kafem için logo tasarla</q> · <q>Samet Şahin yazılımcı için kartvizit hazırla</q></li>
@@ -331,9 +335,12 @@
       <label>Adın <input name="user_name" placeholder="NOVA sana nasıl seslensin?"></label>
       <label>Şehir (hava durumu) <input name="city"></label>
       <label>Tasarımlarda görünecek hesap adı <input name="brand_handle" placeholder="@kullaniciadin"></label>
+      <label>Bülten uzunluğu <select name="bulletin_length"><option value="kisa">Kısa (yaklaşık 1 dakika)</option><option value="orta">Orta (2 dakika)</option><option value="uzun">Uzun ve ayrıntılı (3-4 dakika)</option></select></label>
+      <label>Bülten bölümleri <input name="bulletin_sections" placeholder="gundem,yerel,ekonomi,dunya,spor"> <small class="hint">Seçenekler: gundem, yerel (şehrinin haberleri), sondakika, ekonomi, dunya, spor, teknoloji</small></label>
       <label>Günlük haber bülteni saati <input name="bulletin_time" type="time"> <small class="hint">Boş bırakırsan otomatik bülten okunmaz.</small></label>
       <label class="check"><input type="checkbox" name="fullscreen"> Tam ekranla başlat</label>
       <label class="check"><input type="checkbox" name="show_transcript"> Konuşma yazılarını ekranda göster</label>
+      <label class="check"><input type="checkbox" name="night_mode"> Gece modu (22:00-07:00 arası kısık ve daha yavaş konuş)</label>
       <label class="check"><input type="checkbox" name="holo_ui"> Hologram arayüzü (JARVIS tarzı tarama çizgileri ve parıltı)</label>
       <label class="check"><input type="checkbox" name="barge_in"> Ben konuşmaya başlayınca NOVA sussun ve düşünmeyi bıraksın</label>
       <label class="check"><input type="checkbox" name="background"> Pencereyi kapatınca arka planda dinlemeye devam et</label>
@@ -407,6 +414,7 @@
     <fieldset>
       <legend>Çipler</legend>
       <label class="check"><input type="checkbox" name="chip_voice"> Her çip kendi sesini ve ses efektini kullansın</label>
+      <label>Otomatik çip <select name="chip_auto"><option value="">Kapalı</option><option value="saat">Günün saatine göre (06 NOVA · 10 ORION · 13 ATLAS · 17 LAYRA · 20 PIXEL · 23 NEBULA)</option><option value="gun">Her gün farklı bir çip</option></select></label>
       <label>1. çip adı <input name="chip_name_nova" placeholder="NOVA"></label>
       <label>2. çip adı <input name="chip_name_atlas" placeholder="ATLAS"></label>
       <label>3. çip adı <input name="chip_name_lyra" placeholder="LAYRA"></label>
