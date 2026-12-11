@@ -70,6 +70,17 @@ Kurduktan sonra NOVA yeni sürümleri kendisi bulur. Üst çubukta **"Yeni sür�
 - Harita artık ortada büyük bir ekran olarak açılıyor. Koyu, sokak ve uydu görünümü var.
 - "Konumum" düğmesi, araçla ya da yürüyerek yol tarifi ve WhatsApp'ta paylaşma da eklendi.
 
+**Günün bülteni**
+- "Günün bülteni", "Bugün neler oldu?": gündem, ekonomi, dünya, spor, hava ve piyasalar yapay zekâ ile radyo bülteni gibi özetlenip okunur
+- "Her sabah 8'de bülten oku": her gün o saatte kendiliğinden okur (bilgisayar) · "Sabah bültenini kapat"
+
+**3D modelleme**
+- "3D araba modeli yap", "Bir deniz feneri modeli oluştur": yapay zekâ nesneyi tasarlar, ekranda döndürülebilir 3D olarak gösterir
+- "Modeli kırmızı yap", "Modele kanat ekle" ile değiştir · "Modeli kaydet": GLB (Blender, 3B Görüntüleyici), OBJ, STL (3D yazıcı)
+
+**Kamera**
+- "Kamerada ne görüyorsun?", "Kameradaki yazıyı oku", çeviri ve fotoğraf (bilgisayar + telefon)
+
 **Hafıza**
 - "Hatırla: annemin doğum günü 12 Mart" de, NOVA unutmasın; sohbetlerde bu bilgiyi kullanır
 - "Neleri hatırlıyorsun?", "Doğum gününü unut", "Hafızanı sil"

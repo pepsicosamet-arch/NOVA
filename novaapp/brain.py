@@ -195,9 +195,12 @@ class Brain:
     def ask(self, text: str, image_png: bytes | None = None) -> str:
         return "".join(self.ask_stream(text, image_png)).strip() or "Bunu yanıtlayamadım, bir daha söyler misin?"
 
-    def ask_stream(self, text: str, image_png: bytes | None = None):
+    def ask_stream(self, text: str, image_png: bytes | None = None, **opts):
         """Yanıtı parça parça verir: Gemini yazdıkça NOVA konuşmaya başlayabilsin.
-        Bir beyin hiç yanıt veremezse sıradakine geçilir (yanıt başladıktan sonra geçilmez)."""
+        Bir beyin hiç yanıt veremezse sıradakine geçilir (yanıt başladıktan sonra geçilmez).
+        opts: system (özel talimat), history (geçmişi kullan), remember (geçmişe ekle),
+        search (Google araması: None = otomatik), max_tokens, json (yalnızca JSON üret)."""
+        remember = opts.get("remember", True)
         order = self.available()
         if not order:
             raise BrainError("Beyin ayarlanmamış. Ayarlar'dan Gemini, ChatGPT ya da kendi yapay zekanı bağla.")
@@ -205,18 +208,18 @@ class Brain:
         for p in order:
             try:
                 if p == "gemini":
-                    pieces = self._gemini_stream(text, image_png)
+                    pieces = self._gemini_stream(text, image_png, opts)
                     first = next(pieces, None)                 # ilk parça gelene kadar hatalar burada çıkar
                     if first is None:
                         raise BrainError("Gemini boş yanıt döndü.")
                     stream = _chain(first, pieces)
                 elif p == "openai":
                     stream = iter([self._chat(OPENAI_URL, self.s.get("openai_key"),
-                                              self.s.get("openai_model") or "gpt-4o-mini", text, image_png, "ChatGPT")])
+                                              self.s.get("openai_model") or "gpt-4o-mini", text, image_png, "ChatGPT", opts)])
                 else:
                     url = self.s.get("custom_url").rstrip("/") + "/chat/completions"
                     stream = iter([self._chat(url, self.s.get("custom_key"), self.s.get("custom_model"),
-                                              text, image_png, "Kendi yapay zekan")])
+                                              text, image_png, "Kendi yapay zekan", opts)])
             except BrainError as e:
                 log.warning("%s çalışmadı: %s", NAMES[p], e)
                 errors.append(e)
@@ -228,7 +231,7 @@ class Brain:
                     yield piece
             finally:
                 reply = speakable("".join(full))
-                if reply:
+                if reply and remember:
                     self.history.append(("user", text if image_png is None else f"[ekran görüntüsü] {text}"))
                     self.history.append(("assistant", reply))
                     self.history = self.history[-MAX_TURNS * 2:]
@@ -248,24 +251,38 @@ class Brain:
                 out.append(m)
         return out
 
-    def _gemini_body(self, text, image_png=None):
+    def generate(self, prompt: str, **opts) -> str:
+        """Sohbet geçmişine dokunmadan tek seferlik üretim (bülten, 3D model)."""
+        opts.setdefault("remember", False)
+        opts.setdefault("history", False)
+        opts.setdefault("search", False)
+        return "".join(self.ask_stream(prompt, None, **opts)).strip()
+
+    def _gemini_body(self, text, image_png=None, opts=None):
+        opts = opts or {}
         contents = [{"role": "user" if r == "user" else "model", "parts": [{"text": t}]}
-                    for r, t in self.history]
+                    for r, t in (self.history if opts.get("history", True) else [])]
         parts = [{"text": text}]
         if image_png:
             parts.append({"inline_data": {"mime_type": "image/png", "data": base64.b64encode(image_png).decode()}})
         contents.append({"role": "user", "parts": parts})
         body = {
-            "systemInstruction": {"parts": [{"text": self.system_prompt()}]},
+            "systemInstruction": {"parts": [{"text": opts.get("system") or self.system_prompt()}]},
             "contents": contents,
-            "generationConfig": {"temperature": 0.7, "maxOutputTokens": 900},
+            "generationConfig": {"temperature": opts.get("temperature", 0.7),
+                                 "maxOutputTokens": opts.get("max_tokens", 900)},
         }
-        search = bool(self.s.get("web_search")) and not image_png and needs_search(text)
+        if opts.get("json"):
+            body["generationConfig"]["responseMimeType"] = "application/json"
+        search = opts.get("search")
+        if search is None:
+            search = not image_png and needs_search(text)
+        search = bool(search) and bool(self.s.get("web_search")) and not image_png
         return body, search
 
-    def _gemini_stream(self, text, image_png=None):
+    def _gemini_stream(self, text, image_png=None, opts=None):
         """Gemini yanıtını yazıldıkça (SSE akışı) parça parça verir."""
-        body, search = self._gemini_body(text, image_png)
+        body, search = self._gemini_body(text, image_png, opts)
         r = self._gemini_run(body, self._gemini_models(), search, stream=True)
         got = False
         try:
@@ -398,9 +415,11 @@ class Brain:
         raise BrainError("Gemini isteği başarısız oldu.")
 
     # ---------- OpenAI ve OpenAI uyumlu (kendi yapay zekan) ----------
-    def _chat(self, url, key, model, text, image_png, name):
-        msgs = [{"role": "system", "content": self.system_prompt()}]
-        msgs += [{"role": r, "content": t} for r, t in self.history]
+    def _chat(self, url, key, model, text, image_png, name, opts=None):
+        opts = opts or {}
+        msgs = [{"role": "system", "content": opts.get("system") or self.system_prompt()}]
+        if opts.get("history", True):
+            msgs += [{"role": r, "content": t} for r, t in self.history]
         if image_png:
             data_url = "data:image/png;base64," + base64.b64encode(image_png).decode()
             msgs.append({"role": "user", "content": [{"type": "text", "text": text},
@@ -409,7 +428,9 @@ class Brain:
             msgs.append({"role": "user", "content": text})
         body = {"model": model, "messages": msgs}
         if url == OPENAI_URL:
-            body["max_completion_tokens"] = 900
+            body["max_completion_tokens"] = opts.get("max_tokens", 900)
+            if opts.get("json"):
+                body["response_format"] = {"type": "json_object"}
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         try:
             r = requests.post(url, json=body, timeout=(4, 120) if url != OPENAI_URL else TIMEOUT, headers=headers)

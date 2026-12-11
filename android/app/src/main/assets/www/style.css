@@ -51,7 +51,8 @@ body:not([data-view=home]) .panels{display:block}
 .view{display:none;max-width:760px;margin:0 auto}
 body[data-view=news] .view[data-view=news],body[data-view=tools] .view[data-view=tools],body[data-view=ev] .view[data-view=ev],
 body[data-view=pc] .view[data-view=pc],body[data-view=tv] .view[data-view=tv],body[data-view=chips] .view[data-view=chips],
-body[data-view=settings] .view[data-view=settings],body[data-view=about] .view[data-view=about]{display:block;animation:in .25s ease}
+body[data-view=settings] .view[data-view=settings],body[data-view=about] .view[data-view=about],
+body[data-view=camera] .view[data-view=camera],body[data-view=model] .view[data-view=model]{display:block;animation:in .25s ease}
 @keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 h2{font-size:22px;margin:8px 0 12px} h3{font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:var(--mut);margin:20px 0 10px;font-weight:600} h4{margin:16px 0 8px;font-size:13px;color:var(--mut);font-weight:600}
 
@@ -185,3 +186,23 @@ h2{font-size:22px;margin:8px 0 12px} h3{font-size:13px;letter-spacing:.18em;text
 
 body:not([data-view=home]) .banner{display:none}
 @media (min-width:880px){.banner{left:96px;right:auto;width:min(420px,40vw)}}
+
+/* kamera */
+.cam-box{position:relative;border-radius:18px;overflow:hidden;background:#000;aspect-ratio:3/4;max-height:62vh;margin:0 auto;border:1px solid var(--line)}
+.cam-box video{width:100%;height:100%;object-fit:cover;display:block}
+.cam-box.flash::after{content:"";position:absolute;inset:0;background:#fff;opacity:.7;animation:camf .25s ease forwards}
+@keyframes camf{to{opacity:0}}
+.cam-msg{position:absolute;inset:auto 0 45%;text-align:center;color:var(--mut,#9aa);margin:0}
+.cam-actions,.m3d-foot{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.cam-actions button,.m3d-foot button,.m3d-form button{flex:1 1 auto;min-width:0;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--txt);font:inherit}
+.m3d-foot button.on{border-color:var(--acc);color:var(--acc)}
+/* 3D */
+.m3d-form{display:flex;gap:8px;margin-bottom:10px}
+.m3d-form input{flex:1 1 60%}
+.m3d-form .primary,.wide.primary{background:var(--acc);color:#04050b;border:0;font-weight:600}
+.wide{width:100%;margin:0 0 12px;padding:12px;border-radius:12px}
+.m3d{position:relative;height:56vh;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:radial-gradient(120% 90% at 50% 20%,rgba(70,140,255,.14),transparent),#05070f;touch-action:none}
+.m3d canvas{display:block;width:100%;height:100%}
+.m3d-msg{position:absolute;left:12px;right:12px;bottom:14px;margin:0;text-align:center;padding:10px;border-radius:12px;background:rgba(5,7,15,.8);border:1px solid var(--line);font-size:13.5px;pointer-events:none}
+body.m3d-busy .m3d-msg{border-color:var(--acc)}
+.m3d-foot span{flex:1 1 100%;font-weight:600}

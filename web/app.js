@@ -221,6 +221,7 @@ window.novaEvent = ev => {
       break;
     case "msg_sent": toast((ev.ok ? "✓ " : "✕ ") + (PLAT_NAME[ev.platform] || "") + (ev.to ? " · " + ev.to : "")); break;
     case "news_show": showBulletin(ev); break;
+    case "model3d": model3dEvent(ev); break;
     case "news_focus": bulletinFocus(ev.index); break;
     case "update_progress": $("#updProg").textContent = "%" + ev.value; break;
   }
@@ -345,7 +346,7 @@ $("#newsShow").onclick = async () => {
 let bl = { items: [], i: 0, cat: "gundem", reading: false, timer: null };
 const BL_STEP = 9000;
 function showBulletin(ev) {
-  closeMap();
+  closeMap(); closeModel();
   bl.items = ev.items || []; bl.cat = ev.category || "gundem"; bl.i = 0; bl.reading = false;
   if (!bl.items.length) return;
   $("#blName").textContent = ev.name || "Gündem";
@@ -395,6 +396,7 @@ $("#blClose").onclick = closeBulletin;
 $("#blPrev").onclick = () => { bl.reading = false; blShow(bl.i - 1); };
 $("#blNext").onclick = () => { bl.reading = false; blShow(bl.i + 1); };
 $("#blRead").onclick = () => { audioCtx(); api.read_news(bl.cat); };
+$("#blDaily").onclick = () => { audioCtx(); api.daily_bulletin(); };
 $("#blHero").onclick = e => {
   const sh = e.target.closest("[data-share]");
   const n = bl.items[bl.i]; if (!n) return;
@@ -411,6 +413,8 @@ $$("#blCats button").forEach(b => b.onclick = () => { bl.reading = false; openBr
 /* ---------- üst menü ---------- */
 $$("#menubar [data-menu]").forEach(b => b.onclick = () => {
   const m = b.dataset.menu;
+  if (m === "model3d") { document.body.classList.contains("model-on") ? closeModel() : openModel(); return; }
+  closeModel();
   if (m === "map") { document.body.classList.contains("map-on") ? closeMap() : openMap(); return; }
   closeMap();
   if (m === "brief") { document.body.classList.contains("bulletin-on") && bl.cat === "gundem" ? closeBulletin() : openBrief("gundem"); return; }
@@ -418,6 +422,53 @@ $$("#menubar [data-menu]").forEach(b => b.onclick = () => {
   document.body.classList.add("dock-open");
   selectTab(m);
 });
+
+/* ---------- 3D modelleme ---------- */
+let v3d = null, m3dSpec = null;
+const v3dReady = () => new Promise(r => window.Nova3D ? r() : addEventListener("nova3d-ready", r, { once: true }));
+function m3dMsg(t, busy) { const el = $("#m3dMsg"); el.hidden = !t; if (t) el.textContent = t; document.body.classList.toggle("m3d-busy", !!busy); }
+async function openModel() {
+  closeMap(); closeBulletin();
+  document.body.classList.add("model-on");
+  $$("#menubar [data-menu]").forEach(b => b.classList.toggle("on", b.dataset.menu === "model3d"));
+  await v3dReady();
+  if (!v3d) {
+    try {
+      v3d = Nova3D.createViewer($("#m3d"), { accent: getComputedStyle(document.body).getPropertyValue("--acc").trim() || "#46a0ff" });
+      $("#m3dRotate").classList.toggle("on", v3d.autoRotate);
+    } catch (e) { console.error(e); m3dMsg("Bu bilgisayarda 3D görüntüleme (WebGL) açılamadı."); }
+  }
+  setTimeout(() => v3d && v3d.resize(), 320);
+}
+function closeModel() {
+  if (!document.body.classList.contains("model-on")) return;
+  document.body.classList.remove("model-on");
+  $$('#menubar [data-menu="model3d"]').forEach(b => b.classList.remove("on"));
+}
+async function model3dEvent(ev) {
+  if (ev.action === "close") return closeModel();
+  if (ev.action === "save") return saveModel("glb");
+  await openModel();
+  if (ev.action === "busy") m3dMsg(`“${ev.prompt}” modelleniyor… Bu birkaç saniye sürebilir.`, true);
+  else if (ev.action === "error") m3dMsg(m3dSpec ? "" : "Model oluşturulamadı. Bir daha dene ya da daha basit tarif et.");
+  else if (ev.action === "show" && v3d) {
+    m3dSpec = ev.spec; v3d.show(ev.spec); m3dMsg("");
+    $("#m3dName").textContent = `${ev.spec.name} · ${ev.spec.parts.length} parça`;
+  }
+}
+async function saveModel(fmt) {
+  if (!v3d || !m3dSpec) return toast("Önce bir model oluştur.");
+  try { const f = await v3d.export(fmt); const r = await api.save_model(f.name, f.b64, f.ext); toast("✓ Kaydedildi: " + (r && r.path || f.name + "." + f.ext)); }
+  catch (e) { toast("Kaydedilemedi: " + (e.message || e), "error"); }
+}
+$("#m3dForm").onsubmit = e => { e.preventDefault(); const q = e.target.q.value.trim(); if (q) { api.model3d(q, false); e.target.q.value = ""; } };
+$("#m3dEdit").onclick = () => { const f = $("#m3dForm"), q = f.q.value.trim(); if (!q) return toast("Ne değişsin? Örneğin: rengini kırmızı yap"); if (!m3dSpec) return toast("Önce bir model oluştur."); api.model3d(q, true); f.q.value = ""; };
+$("#m3dClose").onclick = closeModel;
+$("#m3dRotate").onclick = () => v3d && $("#m3dRotate").classList.toggle("on", v3d.setAutoRotate(!v3d.autoRotate));
+$("#m3dReset").onclick = () => v3d && v3d.reset();
+$("#m3dGlb").onclick = () => saveModel("glb");
+$("#m3dObj").onclick = () => saveModel("obj");
+$("#m3dStl").onclick = () => saveModel("stl");
 
 /* ---------- mesajlaşma ---------- */
 function showMsgPreview(ev) {
@@ -482,6 +533,8 @@ async function camAsk(q) {
 $("#camToggle").onclick = () => camStream ? camStop() : camStart();
 $("#camShot").onclick = camPhoto;
 $("#camAsk").onclick = () => camAsk("");
+$("#camRead").onclick = () => camAsk("Görüntüdeki yazıyı olduğu gibi oku. Yazı yoksa bunu söyle.");
+$("#camTranslate").onclick = () => camAsk("Görüntüdeki yazıyı Türkçeye çevir ve oku. Yazı zaten Türkçeyse İngilizceye çevir.");
 $("#camMirror").onclick = () => { camMirror = !camMirror; $("#camVideo").classList.toggle("mirror", camMirror); };
 $("#camSel").onchange = e => { camStop(); camStart(e.target.value); };
 
@@ -631,7 +684,7 @@ function setLayer(name) {
 }
 $$("#mapLayers button").forEach(b => b.onclick = () => setLayer(b.dataset.layer));
 function openMap(place) {
-  closeBulletin();
+  closeBulletin(); closeModel();
   document.body.classList.add("map-on");
   $$("#menubar [data-menu]").forEach(b => b.classList.toggle("on", b.dataset.menu === "map"));
   initMap().then(() => { setTimeout(() => map && map.invalidateSize(), 320); if (place) mapShow(place); });
@@ -1175,6 +1228,7 @@ function demoApi() {
     init: async () => ({ app: "NOVA", version: "1.3.0", about, settings, voices: [{ id: "tr-TR-AhmetNeural", name: "Ahmet (Türkçe, erkek)" }, { id: "tr-TR-EmelNeural", name: "Emel (Türkçe, kadın)" }], state: "listening", awake: true, mic, ready: true, timers: [{ id: 1, label: "Çay", end: Date.now() + 540000 }], update: { available: true, latest: "1.3.1" } }),
     send_text: async t => { addMsg("user", t); setState("thinking"); setTimeout(() => { addMsg("nova", "Bu bir önizleme. Gerçek uygulamada yanıtı Gemini ya da ChatGPT verir."); setState("listening"); }, 1200); },
     speech_done: async () => {}, stop_speaking: async () => {}, cancel_timer: async () => {},
+    daily_bulletin: async () => {}, model3d: async () => {}, save_model: async (n, b, e) => ({ ok: true, path: n + "." + e }),
     contacts: async () => [], apps: async () => ({ whatsapp: true }), phone_info: async () => ({ enabled: false }), hide: async () => {}, msg_send: async () => ({ ok: true, text: "Demo" }), msg_confirm: async () => true, share: async () => true,
     toggle_mic: async () => (mic = !mic), set_awake: async a => setState(a ? "listening" : "sleeping"),
     save_settings: async v => ({ settings: Object.assign(settings, v), ready: true }),

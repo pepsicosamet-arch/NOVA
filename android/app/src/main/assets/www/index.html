@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#05070f">
 <title>NOVA</title>
 <link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports": {"three": "./vendor/three/three.module.min.js"}}</script>
 </head>
 <body data-chip="nova" data-view="home">
 <canvas id="sky"></canvas>
@@ -54,6 +55,7 @@
 
     <!-- GÜNDEM -->
     <div class="view" data-view="news">
+      <button class="primary wide" id="bulletinBtn">🎙 Günün bülteni (yapay zekâ özetiyle dinle)</button>
       <div class="tabs" id="newsTabs">
         <button data-c="gundem" class="on">Gündem</button><button data-c="sondakika">Son dakika</button>
         <button data-c="dunya">Dünya</button><button data-c="ekonomi">Ekonomi</button>
@@ -90,6 +92,25 @@
         <h3>Bilgisayardaki konuşma</h3>
         <ul class="feed" id="pcFeed"></ul>
       </div>
+    </div>
+
+    <!-- KAMERA -->
+    <div class="view" data-view="camera">
+      <div class="cam-box" id="camBox"><video id="camVideo" autoplay playsinline muted></video><p class="cam-msg" id="camMsg">Kamera kapalı.</p></div>
+      <div class="cam-actions">
+        <button id="camAsk">👁 Ne görüyorsun?</button><button id="camRead">📖 Yazıyı oku</button>
+        <button id="camTr">🌐 Çevir</button><button id="camShot">📸 Fotoğraf</button><button id="camFlip">🔄 Ön/arka</button>
+      </div>
+      <p class="note">Sesle de olur: "kamerada ne görüyorsun", "kameradaki yazıyı oku", "fotoğraf çek". Fotoğraflar Resimler/NOVA klasörüne kaydedilir.</p>
+    </div>
+
+    <!-- 3D MODELLEME -->
+    <div class="view" data-view="model">
+      <form class="m3d-form" id="m3dForm" autocomplete="off"><input name="q" placeholder="Ne modelleyeyim? (ör. kırmızı spor araba)"><button class="primary">Oluştur</button><button type="button" id="m3dEdit">Değiştir</button></form>
+      <div class="m3d" id="m3d"><p class="m3d-msg" id="m3dMsg">Sesle söyle ya da yukarıya yaz: "3D araba modeli yap", "bir deniz feneri modeli oluştur".</p></div>
+      <div class="m3d-foot"><span id="m3dName"></span>
+        <button id="m3dRotate">⟳ Döndür</button><button id="m3dGlb">GLB</button><button id="m3dObj">OBJ</button><button id="m3dStl" title="3D yazıcı için">STL</button></div>
+      <p class="note">Modeller İndirilenler/NOVA klasörüne kaydedilir. GLB: 3B görüntüleyiciler, Blender · STL: 3D yazıcı.</p>
     </div>
 
     <!-- CANLI TV -->
@@ -154,6 +175,8 @@
 <div class="sheet" id="moreSheet" hidden>
   <div class="sheet-in">
     <button data-go="chips">✦<span>Çipler</span></button>
+    <button data-go="camera">📷<span>Kamera</span></button>
+    <button data-go="model">⬡<span>3D Model</span></button>
     <button data-go="tv">📺<span>Canlı TV</span></button>
     <button data-go="settings">⚙<span>Ayarlar</span></button>
     <button data-go="about">ⓘ<span>Hakkında</span></button>
@@ -165,5 +188,6 @@
 
 <script src="jsQR.js"></script>
 <script src="app.js"></script>
+<script type="module" src="nova3d.js"></script>
 </body>
 </html>

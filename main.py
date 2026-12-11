@@ -32,6 +32,7 @@ from novaapp import server as ui  # noqa: E402
 from novaapp import updater, widgets  # noqa: E402
 from novaapp import chips  # noqa: E402
 from novaapp import memory  # noqa: E402
+from novaapp import bulletin, model3d  # noqa: E402
 from novaapp import social  # noqa: E402
 from novaapp import extras, tv  # noqa: E402
 from novaapp import smarthome  # noqa: E402
@@ -54,6 +55,7 @@ class Nova:
         self.busy = threading.Event()
         self._interrupted = False
         self.pending = None      # onay bekleyen mesaj
+        self.model_spec = None   # ekrandaki 3D model (düzenleme için)
         self.last_reply = ""     # beynin son yanıtı ("bunu gönder" için)
         self.last_said = ""
         self.gen = 0             # kullanıcı araya girince düşünmeyi iptal etmek için
@@ -162,6 +164,7 @@ class Nova:
             self.listener.enabled.set()
         threading.Thread(target=self._stats_loop, daemon=True).start()
         threading.Thread(target=self._calendar_loop, daemon=True, name="nova-takvim").start()
+        threading.Thread(target=self._bulletin_loop, daemon=True, name="nova-bulten").start()
         threading.Thread(target=self._update_check, daemon=True, name="nova-guncelleme").start()
         if self.settings.get("phone_enabled"):
             self.phone.start()
@@ -250,6 +253,12 @@ class Nova:
                         self.say(self.brain.ask(q or "Kamerada ne görüyorsun? Kısaca anlat.", image_png=png))
                     except BrainError as e:
                         self.say(str(e))
+                elif source == "bulletin":
+                    self.play_bulletin(auto=bool(text))
+                elif source == "model3d":
+                    self.make_model(text, what=text)
+                elif source == "model3d_edit":
+                    self.make_model(text, edit=True, what=text)
                 elif source == "announce_send":
                     self.message_send(text)
                 else:
@@ -332,6 +341,26 @@ class Nova:
             mem = memory.command(self.settings, text)
             if mem:
                 return self.say(mem)
+            # --- haber bülteni ---
+            b = bulletin.command(n)
+            if b:
+                if b[0] == "schedule":
+                    self.settings.update({"bulletin_time": b[1]})
+                    return self.say(f"Tamam, her gün saat {b[1]}'de sana haber bültenini okuyacağım.")
+                if b[0] == "off":
+                    self.settings.update({"bulletin_time": ""})
+                    return self.say("Tamam, otomatik bülteni kapattım.")
+                return self.play_bulletin()
+            # --- 3D modelleme ---
+            if re.search(r"^(3 ?d )?model(i|imi)? (kaydet|indir|dışa aktar)", n):
+                self.emit("model3d", action="save")
+                return self.say("Modeli kaydediyorum.")
+            if re.search(r"^(3 ?d )?model(i|imi)? kapat|^3 ?d (ekranını )?kapat", n):
+                self.emit("model3d", action="close")
+                return self.say("Kapattım.")
+            m3 = model3d.command(n)
+            if m3 and (m3[0] == "new" or self.model_spec):
+                return self.make_model(text if m3[0] == "new" else m3[1], edit=m3[0] == "edit", what=m3[1])
 
         # --- onay bekleyen mesaj var mı? ---
         if self.pending and self.pending.get("stage") in ("text", "to") and \
@@ -388,7 +417,8 @@ class Nova:
         if re.search(r"kamera(yı|y[ıi])? kapat", n):
             self.emit("camera", action="close")
             return self.say("Kamerayı kapattım.")
-        if re.search(r"kamera(da|ya) (ne|bak)|beni görüyor musun|elimde ne var|bu ne\b.*kamera|(fotoğraf|resim) çek", n):
+        if re.search(r"kamera(da|ya) (ne|bak)|beni görüyor musun|elimde ne var|bu ne\b.*kamera|(fotoğraf|resim) çek|"
+                     r"kamera\w* .*(yazı|metin|etiket|tabela)|kameraya tuttuğum|kameradaki", n):
             self.show_window()
             if re.search(r"(fotoğraf|resim) çek", n):
                 self.emit("camera", action="photo")
@@ -621,6 +651,68 @@ class Nova:
             log.info("Yeni sürüm: %s", info.get("latest"))
             self.emit("update", **info)
 
+    # ---------------- haber bülteni ----------------
+    def play_bulletin(self, auto=False):
+        """Günün bülteni: başlıkları topla, yapay zekâ radyo spikeri gibi özetlesin, akışla oku."""
+        self.set_state("thinking", "Bülteni hazırlıyorum")
+        data = bulletin.gather(self.settings.get("city") or "")
+        if not data["sections"]:
+            return self.say("Haber kaynaklarına şu an ulaşamadım. Biraz sonra tekrar dene.")
+        first = data["sections"][0]
+        try:
+            news = widgets.news(first["cat"])
+            self.emit("news_show", category=first["cat"], name="Günün bülteni", items=news["items"][:12])
+        except Exception:
+            pass
+        if not self.brain.ready():
+            return self.say(bulletin.fallback_text(data))
+        return self.ask_and_say(bulletin.prompt(data), system=bulletin.SYSTEM, history=False,
+                                remember=False, search=False, max_tokens=1400, temperature=0.5)
+
+    def _bulletin_loop(self):
+        """Ayarlanan saatte (ör. her sabah 08:00) bülteni kendiliğinden oku."""
+        done = None
+        while True:
+            try:
+                hhmm = (self.settings.get("bulletin_time") or "").strip()
+                now = dt.datetime.now()
+                if hhmm and now.strftime("%H:%M") == hhmm and done != now.date():
+                    done = now.date()
+                    log.info("Zamanlı bülten: %s", hhmm)
+                    self.jobs.put(("bulletin", "auto"))
+            except Exception:
+                log.exception("Bülten döngüsü")
+            time.sleep(15)
+
+    # ---------------- 3D modelleme ----------------
+    def make_model(self, text, edit=False, what=""):
+        """Yapay zekâya nesneyi basit parçalardan tasarlat, 3D ekranda göster."""
+        if not self.brain.ready():
+            return self.say("3D modelleme için önce Ayarlar'dan bir yapay zekâ bağlaman gerekiyor.")
+        self.emit("model3d", action="busy", prompt=what or text)
+        self.set_state("thinking", "Modeli düzenliyorum" if edit else "Modelliyorum")
+        prompt = model3d.prompt_edit(self.model_spec, what) if edit and self.model_spec else model3d.prompt_new(what or text)
+        spec = None
+        for _ in range(2):                                  # bozuk JSON gelirse bir kez daha dene
+            try:
+                raw = self.brain.generate(prompt, system=model3d.SYSTEM, json=True, max_tokens=8000, temperature=0.4)
+                spec = model3d.parse(raw)
+                break
+            except BrainError as e:
+                self.emit("model3d", action="error")
+                return self.say(str(e))
+            except Exception as e:
+                log.warning("3D model çözülemedi: %s", e)
+        if not spec:
+            self.emit("model3d", action="error")
+            return self.say("Modeli oluşturamadım, bir daha dener misin? İstersen biraz daha basit tarif et.")
+        self.model_spec = spec
+        self.emit("model3d", action="show", spec=spec, prompt=what or text)
+        n = len(spec["parts"])
+        return self.say(f"{spec['name']} modeli hazır, {n} parçadan oluşuyor. Fareyle döndürebilir, "
+                        "'modeli kaydet' diyerek dosya olarak alabilirsin. Değiştirmek için 'modeli kırmızı yap' gibi söyle."
+                        if not edit else "Modeli güncelledim.")
+
     def _calendar_loop(self):
         while True:
             try:
@@ -747,7 +839,7 @@ class Nova:
         else:
             self.idle_state()
 
-    def ask_and_say(self, text, image_png=None):
+    def ask_and_say(self, text, image_png=None, **opts):
         """Beyne sor ve yanıtı akışla seslendir: Gemini ilk cümleyi yazar yazmaz NOVA konuşur.
         Kullanıcı araya girerse hem düşünme hem konuşma bırakılır."""
         g = self.gen
@@ -756,7 +848,7 @@ class Nova:
 
         def produce():
             try:
-                for piece in self.brain.ask_stream(text, image_png):
+                for piece in self.brain.ask_stream(text, image_png, **opts):
                     if self.gen != g:
                         break
                     q.put(("t", piece))
@@ -1002,6 +1094,35 @@ class Api:
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"kamera_{_dt.datetime.now():%Y%m%d_%H%M%S}.png"
         path.write_bytes(raw)
+        return {"ok": True, "path": str(path)}
+
+    def daily_bulletin(self):
+        self._n.awake = True
+        self._n.jobs.put(("bulletin", ""))
+        return True
+
+    def model3d(self, prompt, edit=False):
+        prompt = (prompt or "").strip()
+        if prompt:
+            self._n.jobs.put(("model3d_edit" if edit and self._n.model_spec else "model3d", prompt))
+        return True
+
+    def save_model(self, name, data_b64, ext):
+        """3D modeli Belgeler\\NOVA Modeller klasörüne kaydet ve klasörü göster."""
+        import datetime as _dt
+        from pathlib import Path
+        ext = ext if ext in ("glb", "obj", "stl") else "glb"
+        safe = re.sub(r"[^\w\- ]+", "", name or "model", flags=re.U).strip()[:40] or "model"
+        folder = Path.home() / "Documents" / "NOVA Modeller"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{safe}_{_dt.datetime.now():%Y%m%d_%H%M%S}.{ext}"
+        path.write_bytes(base64.b64decode(data_b64))
+        try:
+            if sys.platform.startswith("win"):
+                import subprocess
+                subprocess.Popen(["explorer", "/select,", str(path)])
+        except Exception:
+            pass
         return {"ok": True, "path": str(path)}
 
     def camera_vision(self, data_url, question=""):

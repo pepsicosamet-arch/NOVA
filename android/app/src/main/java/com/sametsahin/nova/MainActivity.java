@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -13,6 +14,9 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.VibrationEffect;
@@ -40,6 +44,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -530,6 +536,35 @@ public class MainActivity extends Activity {
             if (v == null) return;
             if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
             else v.vibrate(ms);
+        }
+
+        /* Dosya kaydet (3D model, fotoğraf): Android 10+ İndirilenler/NOVA ya da Resimler/NOVA klasörüne,
+           eski sürümlerde uygulamanın kendi klasörüne. Kaydedilen yeri döndürür; hata olursa boş metin. */
+        @JavascriptInterface public String saveFile(String name, String b64, String mime) {
+            try {
+                byte[] data = Base64.decode(b64, Base64.DEFAULT);
+                boolean image = mime != null && mime.startsWith("image/");
+                String safe = name.replaceAll("[^\\p{L}\\p{N}._ -]", "_");
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, safe);
+                    v.put(MediaStore.MediaColumns.MIME_TYPE, mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
+                    String dir = (image ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS) + "/NOVA";
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, dir);
+                    Uri coll = image ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                    Uri uri = getContentResolver().insert(coll, v);
+                    if (uri == null) return "";
+                    try (OutputStream os = getContentResolver().openOutputStream(uri)) { os.write(data); }
+                    return dir + "/" + safe;
+                }
+                File folder = new File(getExternalFilesDir(image ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS), "NOVA");
+                if (!folder.exists() && !folder.mkdirs()) return "";
+                File f = new File(folder, safe);
+                try (FileOutputStream os = new FileOutputStream(f)) { os.write(data); }
+                return f.getAbsolutePath();
+            } catch (Exception e) {
+                return "";
+            }
         }
 
         @JavascriptInterface public void toast(String t) { ui.post(() -> Toast.makeText(MainActivity.this, t, Toast.LENGTH_SHORT).show()); }

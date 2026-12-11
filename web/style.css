@@ -473,3 +473,15 @@ body.map-on .core-label,body.map-on .bulletin{opacity:0;pointer-events:none}
 #vacErr{color:#ffb3bd}
 .scan-box{padding:12px;border:1px solid var(--line2);border-radius:12px;background:var(--bg2);margin-bottom:6px}
 .scan-box b{font-size:14px}
+
+/* ---------- 3D modelleme ---------- */
+.modelview{position:absolute;inset:8px 0 0;z-index:4;display:flex;flex-direction:column;gap:10px;opacity:0;pointer-events:none;transform:translateY(10px);transition:opacity .3s,transform .3s}
+body.model-on .modelview{opacity:1;pointer-events:auto;transform:none}
+body.model-on #core,body.model-on .core-label{opacity:0}
+#m3d{position:relative;flex:1;min-height:0;border:1px solid var(--line2);border-radius:16px;overflow:hidden;background:radial-gradient(120% 90% at 50% 20%,color-mix(in srgb,var(--acc) 14%,var(--panel)),var(--bg));box-shadow:0 30px 80px -30px color-mix(in srgb,var(--acc) 40%,transparent)}
+#m3d canvas{display:block;width:100%;height:100%;touch-action:none}
+.m3d-msg{position:absolute;inset:auto 0 18px;margin:0 auto;width:max-content;max-width:90%;text-align:center;padding:10px 16px;border-radius:12px;background:color-mix(in srgb,var(--panel) 85%,transparent);border:1px solid var(--line2);color:var(--muted);font-size:13.5px;pointer-events:none}
+body.m3d-busy .m3d-msg{color:var(--ink);border-color:var(--acc);animation:m3dPulse 1.2s ease-in-out infinite}
+@keyframes m3dPulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--acc) 25%,transparent)}}
+.mv-btn.on{border-color:var(--acc);color:var(--acc)}
+#m3dName{font-weight:600;color:var(--ink)}

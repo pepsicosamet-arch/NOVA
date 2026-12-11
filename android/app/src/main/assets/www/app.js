@@ -263,12 +263,17 @@ function netMsg(detail) {
   if (/SSL|Certificate|Handshake/i.test(d)) return "Güvenli bağlantı kurulamadı. Telefonun tarih ve saatinin doğru olduğundan emin ol.";
   return "İnternete ulaşamadım. Bağlantını kontrol edip tekrar dene.";
 }
-async function gemini(text) {
+/* opt: system (özel talimat), noHistory, noSearch, image (JPEG base64), json, maxTokens, temperature */
+async function gemini(text, opt = {}) {
   const keys = gKeys();
   if (!keys.length) throw new Error("Önce Ayarlar'a Gemini API anahtarını gir. Anahtarı aistudio.google.com/apikey adresinden ücretsiz alabilirsin.");
-  const contents = history.slice(-12).map(([r, t]) => ({ role: r === "user" ? "user" : "model", parts: [{ text: t }] }));
-  contents.push({ role: "user", parts: [{ text }] });
-  const body = { contents, systemInstruction: { parts: [{ text: systemPrompt() }] }, generationConfig: { temperature: .8, maxOutputTokens: 800 } };
+  const contents = opt.noHistory ? [] : history.slice(-12).map(([r, t]) => ({ role: r === "user" ? "user" : "model", parts: [{ text: t }] }));
+  const parts = [{ text }];
+  if (opt.image) parts.push({ inline_data: { mime_type: "image/jpeg", data: opt.image } });
+  contents.push({ role: "user", parts });
+  const body = { contents, systemInstruction: { parts: [{ text: opt.system || systemPrompt() }] },
+    generationConfig: { temperature: opt.temperature ?? .8, maxOutputTokens: opt.maxTokens || 800 } };
+  if (opt.json) body.generationConfig.responseMimeType = "application/json";
   const chosen = S.gemini_model || "gemini-flash-latest";
   const fallbacks = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
   const tried = new Set(), waits = [], badKeys = new Set(); let queue = [chosen, ...fallbacks], last = 0, listed = false;
@@ -279,7 +284,7 @@ async function gemini(text) {
       if (gone || badKeys.has(key)) continue;
       const ck = key + "|" + model;
       if ((gCool[ck] || 0) > Date.now()) { waits.push(gCool[ck]); last = 429; continue; }
-      let tools = Date.now() > noSearchUntil && needsSearch(text);
+      let tools = !opt.noSearch && !opt.image && Date.now() > noSearchUntil && needsSearch(text);
       for (let k = 0; k < 3; k++) {
         const r = await geminiCall(model, body, tools, key); last = r.status;
         if (r.status === 200) {
@@ -325,13 +330,14 @@ async function gemini(text) {
 }
 
 /* ---------- ChatGPT ve OpenAI uyumlu (kendi yapay zekan: Ollama, LM Studio…) ---------- */
-async function chatCompat(url, key, model, text, name) {
-  const msgs = [{ role: "system", content: systemPrompt() }]
-    .concat(history.slice(-12).map(([r, t]) => ({ role: r === "user" ? "user" : "assistant", content: t })))
-    .concat([{ role: "user", content: text }]);
+async function chatCompat(url, key, model, text, name, opt = {}) {
+  const user = opt.image ? [{ type: "text", text }, { type: "image_url", image_url: { url: "data:image/jpeg;base64," + opt.image } }] : text;
+  const msgs = [{ role: "system", content: opt.system || systemPrompt() }]
+    .concat(opt.noHistory ? [] : history.slice(-12).map(([r, t]) => ({ role: r === "user" ? "user" : "assistant", content: t })))
+    .concat([{ role: "user", content: user }]);
   const headers = { "Content-Type": "application/json" };
   if (key) headers.Authorization = "Bearer " + key;
-  const r = await http(url, { method: "POST", headers, body: JSON.stringify({ model, messages: msgs }) });
+  const r = await http(url, { method: "POST", headers, body: JSON.stringify(Object.assign({ model, messages: msgs }, opt.json && /openai\.com/.test(url) ? { response_format: { type: "json_object" } } : {})) });
   if (r.status === 0) throw new Error(netMsg(r.body));
   if (r.status === 401 || r.status === 403) throw new Error(`${name} anahtarı geçersiz görünüyor. Ayarlar'dan kontrol et.`);
   if (r.status === 429) throw new Error(`${name} kotası doldu ya da çok hızlı istek aldı.`);
@@ -342,7 +348,7 @@ async function chatCompat(url, key, model, text, name) {
   return out;
 }
 /* Ayarlı beyinleri sırayla dener: seçili olan önce, çalışmazsa diğerleri (masaüstüyle aynı). */
-async function brainAsk(text) {
+async function brainAsk(text, opt = {}) {
   const have = [];
   if (gKeys().length) have.push("gemini");
   if (S.openai_key) have.push("openai");
@@ -352,9 +358,9 @@ async function brainAsk(text) {
   const errs = [];
   for (const p of have) {
     try {
-      if (p === "gemini") return await gemini(text);
-      if (p === "openai") return await chatCompat("https://api.openai.com/v1/chat/completions", S.openai_key, S.openai_model || "gpt-4o-mini", text, "ChatGPT");
-      return await chatCompat(S.custom_url.replace(/\/+$/, "") + "/chat/completions", S.custom_key, S.custom_model, text, "Kendi yapay zekan");
+      if (p === "gemini") return await gemini(text, opt);
+      if (p === "openai") return await chatCompat("https://api.openai.com/v1/chat/completions", S.openai_key, S.openai_model || "gpt-4o-mini", text, "ChatGPT", opt);
+      return await chatCompat(S.custom_url.replace(/\/+$/, "") + "/chat/completions", S.custom_key, S.custom_model, text, "Kendi yapay zekan", opt);
     } catch (e) { console.warn(p, e); errs.push(e); }
   }
   throw errs[0];
@@ -387,6 +393,156 @@ function memoryCommand(raw) {
     put(keep); return `Tamam, ${mem.length - keep.length} bilgiyi unuttum.`;
   }
   return undefined;
+}
+
+/* ---------- günün haber bülteni ---------- */
+const BULLETIN_SYS = "Sen NOVA'nın haber spikerisin. Sana verilen başlık ve özetlerden, sesli okunacak akıcı bir Türkçe radyo haber bülteni yazarsın. Kurallar: Yalnızca verilen bilgileri kullan; hiçbir ayrıntı, sayı ya da yorum uydurma. Başlıkları kelimesi kelimesine kopyalama, kendi cümlelerinle kısaca anlat. Verilen selamlama ile başla, sonra bölüm bölüm geç (gündem, ekonomi, dünya, spor), hava durumu ve piyasaları da kısaca söyle, kısa bir kapanışla bitir. Her habere bir iki cümle ayır. Toplam 180-260 kelime. Madde işareti, başlık, emoji ya da markdown kullanma; düz paragraflar yaz.";
+function greeting() { const h = new Date().getHours(); return h < 5 ? "İyi geceler" : h < 12 ? "Günaydın" : h < 18 ? "İyi günler" : "İyi akşamlar"; }
+async function bulletinReply() {
+  setState("thinking"); caption("Bülteni hazırlıyorum…");
+  const secs = [["gundem", "Gündem", 4], ["ekonomi", "Ekonomi", 3], ["dunya", "Dünya", 3], ["spor", "Spor", 3]];
+  const lists = await Promise.all(secs.map(([c]) => loadNews(c).catch(() => [])));
+  if (!lists.some(l => l.length)) return "Haber kaynaklarına şu an ulaşamadım. Biraz sonra tekrar dene.";
+  let wx = "", fx = "";
+  try { wx = await weatherReply(S.city || "İstanbul", false); } catch (e) {}
+  try { const r = await rates(); if (r.USD) fx = `Piyasalar: Dolar ${fmtTL(r.USD)} lira, Euro ${fmtTL(r.EUR)} lira, gram altın ${fmtTL(r.ALTIN)} lira.`; } catch (e) {}
+  const lines = [`Tarih ve saat: ${new Date().toLocaleString("tr-TR")}. Selamlama: ${greeting()}.`, ""];
+  secs.forEach(([, name, k], i) => {
+    const items = lists[i].slice(0, k); if (!items.length) return;
+    lines.push(`[${name}]`); items.forEach(x => lines.push(`- ${x.title} (${x.src || x.source || ""})${x.desc ? ": " + String(x.desc).slice(0, 240) : ""}`)); lines.push("");
+  });
+  if (wx) lines.push("Hava: " + wx); if (fx) lines.push(fx);
+  lines.push("", "Bu malzemeden bülteni yaz.");
+  try { return await brainAsk(lines.join("\n"), { system: BULLETIN_SYS, noHistory: true, noSearch: true, maxTokens: 1400, temperature: .5 }); }
+  catch (e) {
+    const out = [`${greeting()}, NOVA haber bülteni.`];
+    secs.forEach(([, name, k], i) => { const items = lists[i].slice(0, k); if (items.length) out.push(name + ".", ...items.map(x => x.title.replace(/[.!?]*$/, "."))); });
+    if (wx) out.push(wx); if (fx) out.push(fx); out.push("Bülten bu kadar.");
+    return out.join(" ");
+  }
+}
+
+/* ---------- kamera: ne görüyorsun, yazıyı oku / çevir, fotoğraf ---------- */
+const CAM_Q = { see: "Kamerada ne görüyorsun? Kısaca anlat.", read: "Görüntüdeki yazıyı olduğu gibi oku. Yazı yoksa bunu söyle.", translate: "Görüntüdeki yazıyı Türkçeye çevir ve oku. Yazı zaten Türkçeyse İngilizceye çevir." };
+let camStream = null, camFacing = "environment";
+async function camOpen() {
+  go("camera");
+  if (camStream) return true;
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camFacing, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+    const v = $("#camVideo"); v.srcObject = camStream; await v.play().catch(() => {});
+    $("#camMsg").hidden = true; return true;
+  } catch (e) { $("#camMsg").hidden = false; $("#camMsg").textContent = "Kamera açılamadı. Uygulama izinlerinden kamera iznini kontrol et."; return false; }
+}
+function camStop() { if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null; const v = $("#camVideo"); if (v) v.srcObject = null; $("#camMsg").hidden = false; $("#camMsg").textContent = "Kamera kapalı."; }
+async function camFrame() {
+  if (!await camOpen()) return null;
+  const v = $("#camVideo");
+  for (let i = 0; i < 30 && !v.videoWidth; i++) await sleep(100);
+  if (!v.videoWidth) return null;
+  const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement("canvas"); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  $("#camBox").classList.add("flash"); setTimeout(() => $("#camBox").classList.remove("flash"), 250);
+  return c.toDataURL("image/jpeg", .85);
+}
+async function camAsk(q) {
+  const d = await camFrame(); if (!d) return "Kameradan görüntü alamadım.";
+  setState("thinking"); caption("Kameraya bakıyorum…");
+  try { return await brainAsk(q || CAM_Q.see, { image: d.split(",")[1], noSearch: true }); }
+  catch (e) { return e.message || String(e); }
+}
+async function camPhoto() {
+  const d = await camFrame(); if (!d) return false;
+  const name = "NOVA_" + new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14) + ".jpg";
+  const where = N && N.saveFile ? N.saveFile(name, d.split(",")[1], "image/jpeg") : "";
+  toast(where ? "📸 Kaydedildi: " + where : "📸 Fotoğraf çekildi");
+  return true;
+}
+
+/* ---------- 3D modelleme ---------- */
+const M3D_SYS = "Sen NOVA'nın 3D modelleme motorusun. İstenen nesneyi basit geometrik parçalardan oluşan bir 3D model olarak tasarlarsın. YALNIZCA geçerli JSON döndür; açıklama, markdown ya da kod bloğu yazma.\n" +
+  'Biçim: {"name": "kısa Türkçe ad", "parts": [{"shape": "box", "dims": [1, 1, 1], "pos": [0, 0.5, 0], "rot": [0, 0, 0], "color": "#rrggbb", "metal": 0.1, "rough": 0.6, "glow": false}]}\n' +
+  "Kurallar:\n- Ölçüler metre cinsinden, gerçekçi oranlarda. Y ekseni yukarı. Nesne zeminde durur (en alt nokta y=0), merkezi x=0, z=0 civarındadır. Önü +z yönüne bakar.\n" +
+  "- shape ve dims: box [genişlik, yükseklik, derinlik]; sphere [yarıçap]; ellipsoid [rx, ry, rz]; cylinder [üst yarıçap, alt yarıçap, yükseklik]; cone [taban yarıçapı, yükseklik]; torus [halka yarıçapı, boru yarıçapı]; capsule [yarıçap, gövde uzunluğu]; prism [yarıçap, yükseklik, kenar sayısı].\n" +
+  "- pos parçanın merkezidir. rot derece cinsinden [x, y, z]. Silindir, koni, kapsül ve prizma varsayılan olarak dikeydir (Y ekseni boyunca); yatay tekerlek için rot [0, 0, 90] ya da [90, 0, 0] kullan. Torus varsayılan olarak XY düzleminde durur.\n" +
+  "- metal ve rough 0 ile 1 arası. glow yalnızca ışık, ekran, alev gibi parlayan parçalar için true.\n" +
+  "- 8 ile 60 arası parça kullan. Simetrik parçaları (tekerlek, bacak, kol, kanat, pencere) tek tek yaz. Nesneyi tanınır kılan ayırt edici ayrıntıları ekle. Parçalar birbirine değsin, havada kopuk durmasın.\n- Uyumlu, gerçekçi renkler kullan.";
+const M3D_SHAPES = ["box", "sphere", "ellipsoid", "cylinder", "cone", "torus", "capsule", "prism"];
+let v3d = null, m3dSpec = null, m3dBusy = false;
+function m3dParse(text) {
+  let t = String(text || "").trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+  const a = t.indexOf("{"), b = t.lastIndexOf("}"); if (a < 0 || b <= a) throw new Error("JSON yok");
+  const raw = JSON.parse(t.slice(a, b + 1));
+  const num = (v, d, lo = -1000, hi = 1000) => { v = parseFloat(v); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
+  const vec = (v, d) => d.map((x, i) => num(Array.isArray(v) ? v[i] : undefined, x));
+  const parts = (raw.parts || []).slice(0, 80).filter(p => p && typeof p === "object").map(p => ({
+    shape: M3D_SHAPES.includes(String(p.shape).toLowerCase()) ? String(p.shape).toLowerCase() : "box",
+    dims: (Array.isArray(p.dims) && p.dims.length ? p.dims.slice(0, 3) : [0.5]).map(x => Math.abs(num(x, 0.5, 0, 500)) || 0.01),
+    pos: vec(p.pos, [0, 0, 0]), rot: vec(p.rot, [0, 0, 0]),
+    color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : "#9aa4b8",
+    metal: num(p.metal, .1, 0, 1), rough: num(p.rough, .6, 0, 1), glow: !!p.glow,
+  }));
+  if (!parts.length) throw new Error("Parça yok");
+  return { name: String(raw.name || "Model").replace(/\s+/g, " ").trim().slice(0, 60) || "Model", parts };
+}
+function m3dCommand(n) {
+  n = n.replace(/\s+/g, " ").trim();
+  let m = n.match(/^(?:modeli|modelde|modele|modelin)\s+(.+)$/);
+  if (m && !/\b(kaydet|kapat|sil)\b/.test(m[1])) return ["edit", m[1]];
+  for (const r of [
+    /^(?:bana |bir )*(?:3 ?d|üç boyutlu)\s+(?:bir\s+)?(.+?)(?:\s+model(?:i|ini)?)?\s+(?:yap|oluştur|tasarla|çiz|modelle|üret|hazırla)\p{L}*$/u,
+    /^(?:bana |bir )*(.+?)\s+(?:3 ?d\s+|üç boyutlu\s+)?model(?:i|ini)\s+(?:yap|oluştur|tasarla|çiz|üret|hazırla)\p{L}*$/u,
+    /^(?:bana |bir )*(.+?)(?:'?[yn]?[ıiuü])?\s+(?:3 ?d|üç boyutlu)\s+(?:olarak\s+)?(?:modelle|tasarla|çiz)\p{L}*$/u,
+  ]) { m = n.match(r); if (m && m[1].replace(/^(bana|bir)\s+/, "").trim().length >= 2) return ["new", m[1].replace(/^(bana|bir)\s+/, "").trim()]; }
+  return null;
+}
+const v3dReady = () => new Promise(r => window.Nova3D ? r() : addEventListener("nova3d-ready", r, { once: true }));
+async function m3dOpen() {
+  go("model");
+  await v3dReady();
+  if (!v3d) {
+    try { v3d = Nova3D.createViewer($("#m3d"), { accent: getComputedStyle(document.body).getPropertyValue("--acc").trim() || "#46a0ff" }); $("#m3dRotate").classList.toggle("on", v3d.autoRotate); }
+    catch (e) { $("#m3dMsg").textContent = "Bu telefonda 3D görüntüleme (WebGL) açılamadı."; }
+  }
+  setTimeout(() => v3d && v3d.resize(), 200);
+}
+async function m3dMake(what, edit) {
+  if (m3dBusy) return "Bir önceki model hâlâ hazırlanıyor.";
+  m3dBusy = true; await m3dOpen();
+  $("#m3dMsg").hidden = false; $("#m3dMsg").textContent = `“${what}” modelleniyor… Bu birkaç saniye sürebilir.`; document.body.classList.add("m3d-busy");
+  setState("thinking"); caption(edit ? "Modeli düzenliyorum…" : "Modelliyorum…");
+  const prompt = edit && m3dSpec ? "Mevcut model:\n" + JSON.stringify(m3dSpec) + `\n\nİstek: ${what}\n\nGüncellenmiş modelin TAMAMINI aynı JSON biçiminde döndür.` : `Şu nesnenin 3D modelini tasarla: ${what}`;
+  try {
+    let spec = null, err = null;
+    for (let i = 0; i < 2 && !spec; i++) {
+      try { spec = m3dParse(await brainAsk(prompt, { system: M3D_SYS, noHistory: true, noSearch: true, json: true, maxTokens: 8000, temperature: .4 })); }
+      catch (e) { err = e; if (!/JSON|Parça|Unexpected|token/i.test(e.message)) throw e; }
+    }
+    if (!spec) throw err || new Error("Model oluşturulamadı.");
+    m3dSpec = spec; if (v3d) v3d.show(spec);
+    $("#m3dMsg").hidden = true; $("#m3dName").textContent = `${spec.name} · ${spec.parts.length} parça`;
+    return edit ? "Modeli güncelledim." : `${spec.name} modeli hazır. Parmağınla döndürebilir, 'modeli kaydet' diyerek dosya olarak alabilirsin.`;
+  } catch (e) {
+    $("#m3dMsg").textContent = m3dSpec ? "" : "Model oluşturulamadı. Bir daha dene ya da daha basit tarif et."; $("#m3dMsg").hidden = !!m3dSpec;
+    return /JSON|Parça|Unexpected|token/i.test(e.message) ? "Modeli oluşturamadım, bir daha dener misin?" : (e.message || String(e));
+  } finally { m3dBusy = false; document.body.classList.remove("m3d-busy"); }
+}
+async function m3dSave(fmt) {
+  if (!v3d || !m3dSpec) return toast("Önce bir model oluştur.");
+  try {
+    const f = await v3d.export(fmt);
+    const name = f.name.replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 40) + "_" + Date.now().toString(36) + "." + f.ext;
+    const where = N && N.saveFile ? N.saveFile(name, f.b64, f.mime) : "";
+    if (where) toast("✓ Kaydedildi: " + where, 4000);
+    else { const a = document.createElement("a"); a.href = `data:${f.mime};base64,${f.b64}`; a.download = name; a.click(); }
+  } catch (e) { toast("Kaydedilemedi: " + (e.message || e)); }
+}
+async function m3dSubmit(edit) {
+  const q = $("#m3dForm").q.value.trim(); if (!q) return toast(edit ? "Ne değişsin? Örneğin: rengini kırmızı yap" : "Ne modelleyeyim?");
+  if (edit && !m3dSpec) return toast("Önce bir model oluştur.");
+  $("#m3dForm").q.value = ""; $("#m3dForm").q.blur();
+  const r = await m3dMake(q, edit); speak(r);
 }
 
 /* ================= ana akış ================= */
@@ -429,6 +585,23 @@ async function command(raw) {
 
   // sohbeti sıfırla
   if (/^(nova )?(sohbeti sıfırla|konuşmayı sıfırla|yeni sohbet)$/.test(n)) { history = []; return "Sohbeti sıfırladım."; }
+
+  // haber bülteni (yapay zekâ ile özetlenmiş sesli bülten)
+  if (/(haber bülten|günün bülten|sabah bülten|akşam bülten|bülten\p{L}* (oku|ver|başlat|aç|dinlet|sun)|bugün neler oldu|dünyada neler oluyor|günün özeti|gündem özeti|haber özeti|haberleri özetle)/u.test(n)) return bulletinReply();
+
+  // kamera
+  if (/kamera(yı|y[ıi])? (aç|başlat|göster)/.test(n)) { camOpen(); return "Kamerayı açtım."; }
+  if (/kamera(yı|y[ıi])? kapat/.test(n)) { camStop(); go("home"); return "Kamerayı kapattım."; }
+  if (/(fotoğraf|resim) çek/.test(n)) { const ok = await camPhoto(); return ok ? "" : "Fotoğraf çekemedim."; }
+  if (/kamera(da|ya) (ne|bak)|kamera\p{L}* .*(yazı|metin|etiket|tabela)|kameradaki|kameraya tuttuğum|elimde ne var|beni görüyor musun/u.test(n)) {
+    const q = /(yazı|metin|etiket|tabela)/.test(n) ? (/çevir/.test(n) ? CAM_Q.translate : CAM_Q.read) : raw;
+    return camAsk(q);
+  }
+
+  // 3D modelleme
+  if (/^(3 ?d )?model(i|imi)? (kaydet|indir|dışa aktar)/.test(n)) { m3dSave("glb"); return "Modeli kaydediyorum."; }
+  const m3 = m3dCommand(n);
+  if (m3 && (m3[0] === "new" || m3dSpec)) return m3dMake(m3[1], m3[0] === "edit");
 
   // harita / yol tarifi
   m = raw.match(/^(.+?)['’]?(?:y?[ae]|n[ae])\s+(?:nasıl giderim|yol tarifi(?:\s+(?:ver|al|aç))?|navigasyon(?:u)? (?:başlat|aç))$/i)
@@ -932,15 +1105,27 @@ function go(v) {
   if (scanning && v !== "pc") stopScan();
   view = v; document.body.dataset.view = v;
   if (v === "home") keepListening(400);
-  $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.go === v || (b.dataset.go === "more" && ["chips", "tv", "settings", "about"].includes(v))));
+  $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.go === v || (b.dataset.go === "more" && ["chips", "tv", "settings", "about", "camera", "model"].includes(v))));
   $("#panels").scrollTop = 0;
   if (v === "news") loadNews(newsCat).then(i => renderNews(i, $("#newsList")));
   if (v === "pc") pcPing();
   if (v === "settings") fillSettings();
+  if (v !== "camera" && camStream) camStop();
+  if (v === "model") setTimeout(() => v3d && v3d.resize(), 200);
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go); const u = e.target.closest("[data-url]"); if (u) openUrl(u.dataset.url); });
 $("#moreSheet").onclick = e => { if (e.target.id === "moreSheet") $("#moreSheet").hidden = true; };
 $("#brandBtn").onclick = () => go("chips");
+$("#m3dForm").onsubmit = e => { e.preventDefault(); m3dSubmit(false); };
+$("#m3dEdit").onclick = () => m3dSubmit(true);
+$("#m3dRotate").onclick = () => v3d && $("#m3dRotate").classList.toggle("on", v3d.setAutoRotate(!v3d.autoRotate));
+$("#m3dGlb").onclick = () => m3dSave("glb"); $("#m3dObj").onclick = () => m3dSave("obj"); $("#m3dStl").onclick = () => m3dSave("stl");
+$("#camAsk").onclick = async () => speak(await camAsk(CAM_Q.see));
+$("#camRead").onclick = async () => speak(await camAsk(CAM_Q.read));
+$("#camTr").onclick = async () => speak(await camAsk(CAM_Q.translate));
+$("#camShot").onclick = () => camPhoto();
+$("#camFlip").onclick = () => { camFacing = camFacing === "environment" ? "user" : "environment"; camStop(); camOpen(); };
+$("#bulletinBtn") && ($("#bulletinBtn").onclick = () => handle("günün bülteni", false));
 
 /* ================= ayarlar ================= */
 function fillSettings() {
