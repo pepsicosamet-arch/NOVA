@@ -104,6 +104,26 @@
       <p class="note">Sesle de olur: "kamerada ne görüyorsun", "kameradaki yazıyı oku", "fotoğraf çek". Fotoğraflar Resimler/NOVA klasörüne kaydedilir.</p>
     </div>
 
+    <!-- SOSYAL MEDYA STÜDYOSU -->
+    <div class="view" data-view="studio">
+      <form class="m3d-form" id="stForm" autocomplete="off"><input name="q" placeholder="Ne paylaşacaksın? (ör. yeni hasat zeytinyağı)"><button class="primary">Tasarla</button></form>
+      <div class="st-tabs" id="stFmt"><button data-f="post" class="on">Gönderi</button><button data-f="tall">Dikey</button><button data-f="story">Hikâye</button><button data-f="thumb">YouTube</button></div>
+      <div class="st-stage"><canvas id="stCanvas"></canvas><p class="m3d-msg" id="stMsg">Sesle söyle ya da yukarıya yaz: "Instagram için zeytinyağı paylaşımı tasarla".</p></div>
+      <div class="st-tabs" id="stTpl"></div>
+      <div class="st-fields">
+        <input id="stHead" placeholder="Başlık"><textarea id="stSub" rows="2" placeholder="Alt metin"></textarea>
+        <div class="st-row"><input id="stCta" placeholder="Eylem çağrısı"><input id="stBadge" placeholder="Etiket"></div>
+        <div class="st-row"><input id="stEmoji" placeholder="Emoji" maxlength="8"><input id="stHandle" placeholder="@hesabın"></div>
+        <div class="st-row st-colors"><label>Arka plan<input type="color" id="stBg"></label><label>Geçiş<input type="color" id="stBg2"></label><label>Vurgu<input type="color" id="stAcc"></label></div>
+        <div class="st-row"><label class="st-btn">🖼 Fotoğraf<input type="file" id="stPhoto" accept="image/*" hidden></label><button class="st-btn" id="stNoPhoto">Fotoğrafı kaldır</button></div>
+        <textarea id="stCaption" rows="5" placeholder="Paylaşım metni ve etiketler"></textarea>
+        <div class="st-row"><button class="st-btn" id="stCopy">📋 Kopyala</button><button class="st-btn" id="stShare">↗ Metni paylaş</button><button class="st-btn primary" id="stSave">⬇ Kaydet</button></div>
+        <div class="st-row"><button class="st-btn" id="stEdit">✎ Yazdığıma göre değiştir</button><button class="st-btn" id="stPlanBtn">📅 7 günlük plan</button></div>
+        <div id="stPlanBox" hidden><h3 id="stPlanTitle">İçerik planı</h3><ol class="st-plan" id="stPlan"></ol></div>
+      </div>
+      <p class="note">Tasarımlar Resimler/NOVA klasörüne kaydedilir; oradan Instagram, TikTok ya da WhatsApp'ta paylaşabilirsin.</p>
+    </div>
+
     <!-- 3D MODELLEME -->
     <div class="view" data-view="model">
       <form class="m3d-form" id="m3dForm" autocomplete="off"><input name="q" placeholder="Ne modelleyeyim? (ör. kırmızı spor araba)"><button class="primary">Oluştur</button><button type="button" id="m3dEdit">Değiştir</button></form>
@@ -175,6 +195,7 @@
 <div class="sheet" id="moreSheet" hidden>
   <div class="sheet-in">
     <button data-go="chips">✦<span>Çipler</span></button>
+    <button data-go="studio">🎨<span>Stüdyo</span></button>
     <button data-go="camera">📷<span>Kamera</span></button>
     <button data-go="model">⬡<span>3D Model</span></button>
     <button data-go="tv">📺<span>Canlı TV</span></button>
@@ -187,6 +208,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="jsQR.js"></script>
+<script src="studio.js"></script>
 <script src="app.js"></script>
 <script type="module" src="nova3d.js"></script>
 </body>

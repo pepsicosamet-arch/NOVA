@@ -32,6 +32,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -138,6 +139,23 @@ public class MainActivity extends Activity {
                     requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAM);
                 }
             }
+
+            // Sosyal medya stüdyosu: galeriden fotoğraf seçme (<input type=file>)
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("image/*");
+                try {
+                    startActivityForResult(Intent.createChooser(i, "Fotoğraf seç"), REQ_FILE);
+                    return true;
+                } catch (Exception e) {
+                    fileCb = null;
+                    return false;
+                }
+            }
         });
 
         tts = new TextToSpeech(this, st -> {
@@ -192,11 +210,20 @@ public class MainActivity extends Activity {
         }
     }
 
-    static final int REQ_DIALOG = 21;
+    static final int REQ_DIALOG = 21, REQ_FILE = 22;
+    ValueCallback<Uri[]> fileCb = null;
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_FILE) {
+            if (fileCb != null) {
+                Uri u = res == RESULT_OK && data != null ? data.getData() : null;
+                fileCb.onReceiveValue(u == null ? null : new Uri[]{u});
+                fileCb = null;
+            }
+            return;
+        }
         if (req != REQ_DIALOG) return;
         ArrayList<String> l = data == null ? null : data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
         emit("heard", res == RESULT_OK && l != null && !l.isEmpty() ? l.get(0) : "");

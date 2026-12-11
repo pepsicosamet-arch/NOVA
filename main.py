@@ -32,7 +32,7 @@ from novaapp import server as ui  # noqa: E402
 from novaapp import updater, widgets  # noqa: E402
 from novaapp import chips  # noqa: E402
 from novaapp import memory  # noqa: E402
-from novaapp import bulletin, model3d  # noqa: E402
+from novaapp import bulletin, model3d, studio  # noqa: E402
 from novaapp import social  # noqa: E402
 from novaapp import extras, tv  # noqa: E402
 from novaapp import smarthome  # noqa: E402
@@ -56,6 +56,8 @@ class Nova:
         self._interrupted = False
         self.pending = None      # onay bekleyen mesaj
         self.model_spec = None   # ekrandaki 3D model (düzenleme için)
+        self.design = None       # stüdyodaki sosyal medya tasarımı (düzenleme için)
+        self.design_fmt = "post"
         self.last_reply = ""     # beynin son yanıtı ("bunu gönder" için)
         self.last_said = ""
         self.gen = 0             # kullanıcı araya girince düşünmeyi iptal etmek için
@@ -255,6 +257,10 @@ class Nova:
                         self.say(str(e))
                 elif source == "bulletin":
                     self.play_bulletin(auto=bool(text))
+                elif source == "studio":
+                    self.make_design(text[0], fmt=text[1], edit=text[2])
+                elif source == "studio_plan":
+                    self.make_plan(text)
                 elif source == "model3d":
                     self.make_model(text, what=text)
                 elif source == "model3d_edit":
@@ -358,6 +364,15 @@ class Nova:
             if re.search(r"^(3 ?d )?model(i|imi)? kapat|^3 ?d (ekranını )?kapat", n):
                 self.emit("model3d", action="close")
                 return self.say("Kapattım.")
+            # --- sosyal medya stüdyosu ---
+            st = studio.command(n)
+            if st and st[0] == "save":
+                self.emit("studio", action="save")
+                return self.say("Tasarımı kaydediyorum.")
+            if st and st[0] == "plan":
+                return self.make_plan(st[1])
+            if st and (st[0] == "design" or self.design):
+                return self.make_design(st[1], fmt=st[2], edit=st[0] == "edit")
             m3 = model3d.command(n)
             if m3 and (m3[0] == "new" or self.model_spec):
                 return self.make_model(text if m3[0] == "new" else m3[1], edit=m3[0] == "edit", what=m3[1])
@@ -712,6 +727,64 @@ class Nova:
         return self.say(f"{spec['name']} modeli hazır, {n} parçadan oluşuyor. Fareyle döndürebilir, "
                         "'modeli kaydet' diyerek dosya olarak alabilirsin. Değiştirmek için 'modeli kırmızı yap' gibi söyle."
                         if not edit else "Modeli güncelledim.")
+
+    # ---------------- sosyal medya stüdyosu ----------------
+    def _handle(self):
+        return (self.settings.get("brand_handle") or "").strip().lstrip("@")
+
+    def make_design(self, topic, fmt=None, edit=False):
+        """Yapay zekâ paylaşım görselini, açıklamasını ve etiketlerini hazırlasın; stüdyoda göster."""
+        if not self.brain.ready():
+            return self.say("Tasarım için önce Ayarlar'dan bir yapay zekâ bağlaman gerekiyor.")
+        fmt = fmt if fmt in studio.FORMATS else (self.design_fmt if edit else "post")
+        self.emit("studio", action="busy", prompt=topic, fmt=fmt)
+        self.set_state("thinking", "Tasarımı düzenliyorum" if edit else "Tasarlıyorum")
+        prompt = studio.prompt_edit(self.design, topic) if edit and self.design else studio.prompt_design(topic, fmt)
+        design = None
+        for _ in range(2):                                  # bozuk JSON gelirse bir kez daha dene
+            try:
+                design = studio.check_design(studio.parse_json(self.brain.generate(
+                    prompt, system=studio.SYSTEM, json=True, max_tokens=2500, temperature=0.8)))
+                break
+            except BrainError as e:
+                self.emit("studio", action="error")
+                return self.say(str(e))
+            except Exception as e:
+                log.warning("Tasarım çözülemedi: %s", e)
+        if not design:
+            self.emit("studio", action="error")
+            return self.say("Tasarımı hazırlayamadım, bir daha dener misin?")
+        self.design, self.design_fmt = design, fmt
+        self.emit("studio", action="show", design=design, fmt=fmt, handle=self._handle(), prompt=topic)
+        if edit:
+            return self.say("Tasarımı güncelledim.")
+        return self.say("Tasarım hazır. Açıklama metni ve etiketler de yanında. Şablonu, renkleri ve yazıları "
+                        "değiştirebilir, 'tasarımı kaydet' diyerek görsel olarak alabilirsin.")
+
+    def make_plan(self, topic):
+        if not self.brain.ready():
+            return self.say("İçerik planı için önce Ayarlar'dan bir yapay zekâ bağlaman gerekiyor.")
+        self.emit("studio", action="busy", prompt="İçerik planı", fmt=None)
+        self.set_state("thinking", "Planı hazırlıyorum")
+        plan = None
+        for _ in range(2):
+            try:
+                plan = studio.check_plan(studio.parse_json(self.brain.generate(
+                    studio.prompt_plan(topic), system=studio.PLAN_SYSTEM, json=True, max_tokens=2500, temperature=0.8)))
+                break
+            except BrainError as e:
+                self.emit("studio", action="error")
+                return self.say(str(e))
+            except Exception as e:
+                log.warning("Plan çözülemedi: %s", e)
+        if not plan:
+            self.emit("studio", action="error")
+            return self.say("Planı hazırlayamadım, bir daha dener misin?")
+        self.emit("studio", action="plan", plan=plan, topic=topic)
+        first = plan["days"][0]
+        return self.say(f"{len(plan['days'])} günlük içerik planın hazır, stüdyoda görebilirsin. "
+                        f"{first.get('day', 'İlk gün')} için önerim: {str(first.get('idea', '')).rstrip(' .')}. "
+                        "Bir günün üstüne tıklarsan o günün tasarımını hazırlarım.")
 
     def _calendar_loop(self):
         while True:
@@ -1094,6 +1167,39 @@ class Api:
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"kamera_{_dt.datetime.now():%Y%m%d_%H%M%S}.png"
         path.write_bytes(raw)
+        return {"ok": True, "path": str(path)}
+
+    def studio_design(self, prompt, fmt="post", edit=False):
+        prompt = (prompt or "").strip()
+        if prompt:
+            self._n.jobs.put(("studio", (prompt, fmt, bool(edit and self._n.design))))
+        return True
+
+    def studio_plan(self, topic=""):
+        self._n.jobs.put(("studio_plan", (topic or "").strip()))
+        return True
+
+    def studio_sync(self, design, fmt="post"):
+        """Arayüzde elle yapılan değişiklikler (şablon, renk, yazı): sesli düzenleme bunun üstüne yapılsın."""
+        if isinstance(design, dict):
+            self._n.design, self._n.design_fmt = design, fmt if fmt in studio.FORMATS else "post"
+        return True
+
+    def save_image(self, name, data_b64):
+        """Tasarımı Resimler\\NOVA Tasarımlar klasörüne PNG olarak kaydet."""
+        import datetime as _dt
+        from pathlib import Path
+        safe = re.sub(r"[^\w\- ]+", "", name or "tasarim", flags=re.U).strip()[:40] or "tasarim"
+        folder = Path.home() / "Pictures" / "NOVA Tasarımlar"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{safe}_{_dt.datetime.now():%Y%m%d_%H%M%S}.png"
+        path.write_bytes(base64.b64decode(data_b64))
+        try:
+            if sys.platform.startswith("win"):
+                import subprocess
+                subprocess.Popen(["explorer", "/select,", str(path)])
+        except Exception:
+            pass
         return {"ok": True, "path": str(path)}
 
     def daily_bulletin(self):

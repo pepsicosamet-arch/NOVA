@@ -545,6 +545,77 @@ async function m3dSubmit(edit) {
   const r = await m3dMake(q, edit); speak(r);
 }
 
+/* ---------- sosyal medya stüdyosu ---------- */
+const PLAN_SYS = "Sen NOVA'nın sosyal medya stratejistisin. Verilen konu ya da marka için 7 günlük, uygulanabilir bir içerik planı hazırlarsın. YALNIZCA geçerli JSON döndür.\n" +
+  'Biçim: {"title": "plan başlığı", "days": [{"day": "Pazartesi", "format": "post | story | reels | youtube", "idea": "paylaşım fikri, 1-2 cümle", "headline": "görsel başlığı önerisi (en fazla 7 kelime)", "time": "önerilen saat, ör. 19:30"}]}\n' +
+  "Kurallar: Günleri çeşitlendir (tanıtım, eğitici, kamera arkası, soru/etkileşim, müşteri yorumu isteği, kampanya, eğlence). Türkiye'de etkileşimin yüksek olduğu saatleri öner. Gerçek olmayan fiyat ya da iddia uydurma.";
+const st = { design: null, fmt: "post", photo: null, busy: false };
+function stMsgSet(t, busy) { const el = $("#stMsg"); el.hidden = !t; if (t) el.textContent = t; document.body.classList.toggle("st-busy", !!busy); }
+function stInit() {
+  if ($("#stTpl").children.length) return;
+  $("#stTpl").innerHTML = Object.entries(NovaStudio.TEMPLATES).map(([k, v]) => `<button data-tpl="${k}">${v}</button>`).join("");
+  $$("#stTpl button").forEach(b => b.onclick = () => { if (!st.design) return toast("Önce bir tasarım oluştur."); st.design.template = b.dataset.tpl; stDraw(); });
+}
+function stFill() {
+  const d = st.design; if (!d) return;
+  $("#stHead").value = d.headline || ""; $("#stSub").value = d.sub || ""; $("#stCta").value = d.cta || "";
+  $("#stBadge").value = d.badge || ""; $("#stEmoji").value = d.emoji || ""; $("#stHandle").value = d.handle ? "@" + d.handle : "";
+  $("#stBg").value = d.palette.bg; $("#stBg2").value = d.palette.bg2; $("#stAcc").value = d.palette.accent;
+  $("#stCaption").value = (d.caption || "") + (d.hashtags && d.hashtags.length ? "\n\n" + d.hashtags.map(h => "#" + h).join(" ") : "");
+}
+function stDraw() {
+  if (!st.design) return;
+  NovaStudio.render($("#stCanvas"), st.design, st.fmt, st.photo);
+  $$("#stTpl button").forEach(b => b.classList.toggle("on", b.dataset.tpl === st.design.template));
+  $$("#stFmt button").forEach(b => b.classList.toggle("on", b.dataset.f === st.fmt));
+}
+async function stAI(prompt, system) {
+  let last = null;
+  for (let i = 0; i < 2; i++) {
+    try { return JSON.parse((await brainAsk(prompt, { system, noHistory: true, noSearch: true, json: true, maxTokens: 2500, temperature: .8 })).replace(/^```(?:json)?\s*|\s*```$/g, "").replace(/^[^{]*/, "").replace(/[^}]*$/, "")); }
+    catch (e) { last = e; if (!(e instanceof SyntaxError)) throw e; }
+  }
+  throw new Error("Hazırlanamadı, bir daha dener misin?");
+}
+async function stMake(topic, fmt, edit) {
+  if (st.busy) return "Bir önceki tasarım hâlâ hazırlanıyor.";
+  st.busy = true; go("studio"); stInit();
+  if (fmt) st.fmt = fmt;
+  stMsgSet(`“${topic}” hazırlanıyor… Bu birkaç saniye sürebilir.`, true); setState("thinking"); caption("Tasarlıyorum…");
+  const where = { story: "Instagram hikâyesi / Reels kapağı (dikey 9:16)", thumb: "YouTube kapak görseli (16:9, kısa ve çok dikkat çekici başlık)", tall: "Instagram dikey gönderi (4:5)" }[st.fmt] || "Instagram gönderisi (kare)";
+  const prompt = edit && st.design ? "Mevcut tasarım:\n" + JSON.stringify(st.design) + `\n\nİstek: ${topic}\n\nGüncellenmiş tasarımın TAMAMINI aynı JSON biçiminde döndür.` : `Paylaşım türü: ${where}.\nKonu: ${topic}`;
+  try {
+    const raw = await stAI(prompt, NovaStudio.SYSTEM);
+    const d = NovaStudio.parse(JSON.stringify(raw));
+    d.handle = (st.design && st.design.handle) || S.brand_handle || "";
+    st.design = d; stMsgSet(""); stFill(); stDraw();
+    return edit ? "Tasarımı güncelledim." : "Tasarım hazır. Paylaşım metni ve etiketler de altında. Şablonu ve renkleri değiştirebilir, kaydedip paylaşabilirsin.";
+  } catch (e) { stMsgSet(st.design ? "" : "Hazırlanamadı. Bir daha dene ya da biraz daha açık tarif et."); return e.message || String(e); }
+  finally { st.busy = false; document.body.classList.remove("st-busy"); }
+}
+async function stPlanMake(topic) {
+  go("studio"); stInit(); stMsgSet(st.design ? "" : "İçerik planı hazırlanıyor…", true); setState("thinking"); caption("Planı hazırlıyorum…");
+  try {
+    const p = await stAI(`Konu / marka: ${topic || "kişisel marka, teknoloji ve günlük paylaşımlar"}. 7 günlük içerik planı hazırla.`, PLAN_SYS);
+    const days = (p.days || []).filter(x => x && x.idea).slice(0, 7); if (!days.length) throw new Error("Planı hazırlayamadım, bir daha dener misin?");
+    $("#stPlanBox").hidden = false; $("#stPlanTitle").textContent = p.title || "İçerik planı";
+    $("#stPlan").innerHTML = days.map((x, i) => `<li data-i="${i}"><strong>${esc(x.day || "")}${x.time ? " · " + esc(x.time) : ""}</strong> — ${esc(x.headline || "")}<em>${esc(x.format || "")} · ${esc(x.idea || "")}</em></li>`).join("");
+    $$("#stPlan li").forEach(li => li.onclick = async () => { const x = days[+li.dataset.i]; speak(await stMake(`${x.headline || ""}. ${x.idea || ""}`, /story|reels/.test(x.format) ? "story" : /youtube/.test(x.format) ? "thumb" : "post", false)); });
+    stMsgSet(st.design ? "" : "Plandan bir güne dokun, o günün tasarımını hazırlayayım.");
+    return `${days.length} günlük içerik planın hazır. ${days[0].day || "İlk gün"} için önerim: ${days[0].idea}`;
+  } catch (e) { stMsgSet(st.design ? "" : "Plan hazırlanamadı."); return e.message || String(e); }
+  finally { document.body.classList.remove("st-busy"); }
+}
+function stSave() {
+  if (!st.design) return toast("Önce bir tasarım oluştur.");
+  stDraw();
+  const b64 = $("#stCanvas").toDataURL("image/png").split(",")[1];
+  const name = (st.design.headline || "tasarim").replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 40) + "_" + Date.now().toString(36) + ".png";
+  const where = N && N.saveFile ? N.saveFile(name, b64, "image/png") : "";
+  if (where) toast("✓ Kaydedildi: " + where, 4000);
+  else { const a = document.createElement("a"); a.href = "data:image/png;base64," + b64; a.download = name; a.click(); }
+}
+
 /* ================= ana akış ================= */
 async function handle(text, spoken) {
   text = (text || "").trim(); if (!text) { setState("idle"); return; }
@@ -597,6 +668,12 @@ async function command(raw) {
     const q = /(yazı|metin|etiket|tabela)/.test(n) ? (/çevir/.test(n) ? CAM_Q.translate : CAM_Q.read) : raw;
     return camAsk(q);
   }
+
+  // sosyal medya stüdyosu
+  if (/^(tasarımı|görseli|paylaşımı) (kaydet|indir)/.test(n)) { stSave(); return "Tasarımı kaydediyorum."; }
+  const stc = NovaStudio.command(n);
+  if (stc && stc[0] === "plan") return stPlanMake(stc[1]);
+  if (stc && (stc[0] === "design" || st.design)) return stMake(stc[1], stc[2], stc[0] === "edit");
 
   // 3D modelleme
   if (/^(3 ?d )?model(i|imi)? (kaydet|indir|dışa aktar)/.test(n)) { m3dSave("glb"); return "Modeli kaydediyorum."; }
@@ -1105,18 +1182,33 @@ function go(v) {
   if (scanning && v !== "pc") stopScan();
   view = v; document.body.dataset.view = v;
   if (v === "home") keepListening(400);
-  $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.go === v || (b.dataset.go === "more" && ["chips", "tv", "settings", "about", "camera", "model"].includes(v))));
+  $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.go === v || (b.dataset.go === "more" && ["chips", "tv", "settings", "about", "camera", "model", "studio"].includes(v))));
   $("#panels").scrollTop = 0;
   if (v === "news") loadNews(newsCat).then(i => renderNews(i, $("#newsList")));
   if (v === "pc") pcPing();
   if (v === "settings") fillSettings();
   if (v !== "camera" && camStream) camStop();
   if (v === "model") setTimeout(() => v3d && v3d.resize(), 200);
+  if (v === "studio") stInit();
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go); const u = e.target.closest("[data-url]"); if (u) openUrl(u.dataset.url); });
 $("#moreSheet").onclick = e => { if (e.target.id === "moreSheet") $("#moreSheet").hidden = true; };
 $("#brandBtn").onclick = () => go("chips");
 $("#m3dForm").onsubmit = e => { e.preventDefault(); m3dSubmit(false); };
+$("#stForm").onsubmit = async e => { e.preventDefault(); const q = e.target.q.value.trim(); if (!q) return toast("Ne paylaşacaksın?"); e.target.q.value = ""; e.target.q.blur(); speak(await stMake(q, st.fmt, false)); };
+$("#stEdit").onclick = async () => { const q = $("#stForm").q.value.trim(); if (!q) return toast("Yukarıya ne değişsin yaz: ör. daha koyu renkler"); if (!st.design) return toast("Önce bir tasarım oluştur."); $("#stForm").q.value = ""; speak(await stMake(q, null, true)); };
+$("#stPlanBtn").onclick = async () => { const q = $("#stForm").q.value.trim(); $("#stForm").q.value = ""; speak(await stPlanMake(q)); };
+$$("#stFmt button").forEach(b => b.onclick = () => { st.fmt = b.dataset.f; $$("#stFmt button").forEach(x => x.classList.toggle("on", x === b)); stDraw(); });
+const stBind = (id, fn) => $(id).addEventListener("input", () => { if (st.design) { fn($(id).value); stDraw(); } });
+stBind("#stHead", v => st.design.headline = v); stBind("#stSub", v => st.design.sub = v);
+stBind("#stCta", v => st.design.cta = v); stBind("#stBadge", v => st.design.badge = v);
+stBind("#stEmoji", v => st.design.emoji = v); stBind("#stHandle", v => { st.design.handle = v.replace(/^@/, ""); save({ brand_handle: st.design.handle }); });
+stBind("#stBg", v => { st.design.palette.bg = v; st.design.palette.text = undefined; }); stBind("#stBg2", v => st.design.palette.bg2 = v); stBind("#stAcc", v => st.design.palette.accent = v);
+$("#stPhoto").onchange = e => { const f = e.target.files[0]; if (!f) return; const img = new Image(); img.onload = () => { st.photo = img; stDraw(); }; img.src = URL.createObjectURL(f); };
+$("#stNoPhoto").onclick = () => { st.photo = null; $("#stPhoto").value = ""; stDraw(); };
+$("#stCopy").onclick = () => { const t = $("#stCaption").value; if (N) N.copy(t); else navigator.clipboard && navigator.clipboard.writeText(t); toast("✓ Metin kopyalandı"); };
+$("#stShare").onclick = () => { const t = $("#stCaption").value; if (N) N.share(t, ""); else navigator.share && navigator.share({ text: t }); };
+$("#stSave").onclick = stSave;
 $("#m3dEdit").onclick = () => m3dSubmit(true);
 $("#m3dRotate").onclick = () => v3d && $("#m3dRotate").classList.toggle("on", v3d.setAutoRotate(!v3d.autoRotate));
 $("#m3dGlb").onclick = () => m3dSave("glb"); $("#m3dObj").onclick = () => m3dSave("obj"); $("#m3dStl").onclick = () => m3dSave("stl");

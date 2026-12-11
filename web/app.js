@@ -222,6 +222,7 @@ window.novaEvent = ev => {
     case "msg_sent": toast((ev.ok ? "✓ " : "✕ ") + (PLAT_NAME[ev.platform] || "") + (ev.to ? " · " + ev.to : "")); break;
     case "news_show": showBulletin(ev); break;
     case "model3d": model3dEvent(ev); break;
+    case "studio": studioEvent(ev); break;
     case "news_focus": bulletinFocus(ev.index); break;
     case "update_progress": $("#updProg").textContent = "%" + ev.value; break;
   }
@@ -346,7 +347,7 @@ $("#newsShow").onclick = async () => {
 let bl = { items: [], i: 0, cat: "gundem", reading: false, timer: null };
 const BL_STEP = 9000;
 function showBulletin(ev) {
-  closeMap(); closeModel();
+  closeMap(); closeModel(); closeStudio();
   bl.items = ev.items || []; bl.cat = ev.category || "gundem"; bl.i = 0; bl.reading = false;
   if (!bl.items.length) return;
   $("#blName").textContent = ev.name || "Gündem";
@@ -413,8 +414,9 @@ $$("#blCats button").forEach(b => b.onclick = () => { bl.reading = false; openBr
 /* ---------- üst menü ---------- */
 $$("#menubar [data-menu]").forEach(b => b.onclick = () => {
   const m = b.dataset.menu;
-  if (m === "model3d") { document.body.classList.contains("model-on") ? closeModel() : openModel(); return; }
-  closeModel();
+  if (m === "model3d") { closeStudio(); document.body.classList.contains("model-on") ? closeModel() : openModel(); return; }
+  if (m === "studio") { closeModel(); document.body.classList.contains("studio-on") ? closeStudio() : openStudio(); return; }
+  closeModel(); closeStudio();
   if (m === "map") { document.body.classList.contains("map-on") ? closeMap() : openMap(); return; }
   closeMap();
   if (m === "brief") { document.body.classList.contains("bulletin-on") && bl.cat === "gundem" ? closeBulletin() : openBrief("gundem"); return; }
@@ -428,7 +430,7 @@ let v3d = null, m3dSpec = null;
 const v3dReady = () => new Promise(r => window.Nova3D ? r() : addEventListener("nova3d-ready", r, { once: true }));
 function m3dMsg(t, busy) { const el = $("#m3dMsg"); el.hidden = !t; if (t) el.textContent = t; document.body.classList.toggle("m3d-busy", !!busy); }
 async function openModel() {
-  closeMap(); closeBulletin();
+  closeMap(); closeBulletin(); closeStudio();
   document.body.classList.add("model-on");
   $$("#menubar [data-menu]").forEach(b => b.classList.toggle("on", b.dataset.menu === "model3d"));
   await v3dReady();
@@ -469,6 +471,84 @@ $("#m3dReset").onclick = () => v3d && v3d.reset();
 $("#m3dGlb").onclick = () => saveModel("glb");
 $("#m3dObj").onclick = () => saveModel("obj");
 $("#m3dStl").onclick = () => saveModel("stl");
+
+/* ---------- sosyal medya stüdyosu ---------- */
+const st = { design: null, fmt: "post", photo: null, plan: null };
+function stMsg(t, busy) { const el = $("#stMsg"); el.hidden = !t; if (t) el.textContent = t; document.body.classList.toggle("st-busy", !!busy); }
+function openStudio() {
+  closeMap(); closeBulletin(); closeModel();
+  document.body.classList.add("studio-on");
+  $$("#menubar [data-menu]").forEach(b => b.classList.toggle("on", b.dataset.menu === "studio"));
+  if (!$("#stTpl").children.length) {
+    $("#stTpl").innerHTML = Object.entries(NovaStudio.TEMPLATES).map(([k, v]) => `<button data-tpl="${k}">${v}</button>`).join("");
+    $$("#stTpl button").forEach(b => b.onclick = () => { if (!st.design) return toast("Önce bir tasarım oluştur."); st.design.template = b.dataset.tpl; stDraw(true); });
+  }
+  if (!st.design) stMsg($("#stMsg").textContent || "Sesle söyle ya da yukarıya yaz.");
+}
+function closeStudio() {
+  if (!document.body.classList.contains("studio-on")) return;
+  document.body.classList.remove("studio-on");
+  $$('#menubar [data-menu="studio"]').forEach(b => b.classList.remove("on"));
+}
+function stFill() {
+  const d = st.design; if (!d) return;
+  $("#stHead").value = d.headline || ""; $("#stSub").value = d.sub || ""; $("#stCta").value = d.cta || "";
+  $("#stBadge").value = d.badge || ""; $("#stEmoji").value = d.emoji || ""; $("#stHandle").value = d.handle ? "@" + d.handle : "";
+  $("#stBg").value = d.palette.bg; $("#stBg2").value = d.palette.bg2; $("#stAcc").value = d.palette.accent;
+  $("#stCaption").value = (d.caption || "") + (d.hashtags && d.hashtags.length ? "\n\n" + d.hashtags.map(h => "#" + h).join(" ") : "");
+  $("#stFmt").value = st.fmt;
+}
+let stSyncT = 0;
+function stDraw(sync) {
+  if (!st.design) return;
+  NovaStudio.render($("#stCanvas"), st.design, st.fmt, st.photo);
+  $$("#stTpl button").forEach(b => b.classList.toggle("on", b.dataset.tpl === st.design.template));
+  if (sync) { clearTimeout(stSyncT); stSyncT = setTimeout(() => api.studio_sync(st.design, st.fmt), 600); }
+}
+async function studioEvent(ev) {
+  if (ev.action === "save") return stSave();
+  openStudio();
+  if (ev.action === "busy") stMsg(`“${ev.prompt}” hazırlanıyor… Bu birkaç saniye sürebilir.`, true);
+  else if (ev.action === "error") stMsg(st.design ? "" : "Hazırlanamadı. Bir daha dene ya da biraz daha açık tarif et.");
+  else if (ev.action === "show") {
+    const d = NovaStudio.parse(JSON.stringify(ev.design));
+    d.handle = (st.design && st.design.handle) || ev.handle || "";
+    st.design = d; st.fmt = ev.fmt || st.fmt; stMsg(""); stFill(); stDraw(false);
+  } else if (ev.action === "plan") {
+    stMsg(st.design ? "" : "Plandan bir güne tıkla, o günün tasarımını hazırlayayım.");
+    const p = ev.plan; st.plan = p; $("#stPlanBox").hidden = false; $("#stPlanTitle").textContent = p.title || "İçerik planı";
+    $("#stPlan").innerHTML = p.days.map((x, i) => `<li data-i="${i}"><strong>${esc(x.day || "")}${x.time ? " · " + esc(x.time) : ""}</strong> — ${esc(x.headline || "")}<em>${esc(x.format || "")} · ${esc(x.idea || "")}</em></li>`).join("");
+    $$("#stPlan li").forEach(li => li.onclick = () => {
+      const x = p.days[+li.dataset.i], fmt = /story|reels/.test(x.format) ? "story" : /youtube/.test(x.format) ? "thumb" : "post";
+      api.studio_design(`${x.headline || ""}. ${x.idea || ""}`, fmt, false);
+    });
+  }
+}
+async function stSave() {
+  if (!st.design) return toast("Önce bir tasarım oluştur.");
+  stDraw(false);
+  const b64 = $("#stCanvas").toDataURL("image/png").split(",")[1];
+  const r = await api.save_image(st.design.headline || "tasarim", b64);
+  toast("✓ Kaydedildi: " + (r && r.path || "Resimler\\NOVA Tasarımlar"));
+}
+const stBind = (id, fn) => $(id).addEventListener("input", () => { if (st.design) { fn($(id).value); stDraw(true); } });
+stBind("#stHead", v => st.design.headline = v); stBind("#stSub", v => st.design.sub = v);
+stBind("#stCta", v => st.design.cta = v); stBind("#stBadge", v => st.design.badge = v);
+stBind("#stEmoji", v => st.design.emoji = v); stBind("#stHandle", v => st.design.handle = v.replace(/^@/, ""));
+stBind("#stBg", v => { st.design.palette.bg = v; st.design.palette.text = undefined; }); stBind("#stBg2", v => st.design.palette.bg2 = v);
+stBind("#stAcc", v => { st.design.palette.accent = v; });
+$("#stFmt").onchange = e => { st.fmt = e.target.value; stDraw(true); };
+$("#stPhoto").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image(); img.onload = () => { st.photo = img; stDraw(false); }; img.src = URL.createObjectURL(f);
+};
+$("#stNoPhoto").onclick = () => { st.photo = null; $("#stPhoto").value = ""; stDraw(false); };
+$("#stCopy").onclick = async () => { try { await navigator.clipboard.writeText($("#stCaption").value); toast("✓ Metin kopyalandı"); } catch (e) { $("#stCaption").select(); document.execCommand("copy"); toast("✓ Metin kopyalandı"); } };
+$("#stSave").onclick = stSave;
+$("#stForm").onsubmit = e => { e.preventDefault(); const q = e.target.q.value.trim(); if (!q) return toast("Ne paylaşacaksın?"); api.studio_design(q, $("#stFmt").value, false); e.target.q.value = ""; };
+$("#stEdit").onclick = () => { const q = $("#stForm").q.value.trim(); if (!q) return toast("Ne değişsin? Örneğin: daha koyu renkler, başlığı kısalt"); if (!st.design) return toast("Önce bir tasarım oluştur."); api.studio_design(q, st.fmt, true); $("#stForm").q.value = ""; };
+$("#stPlanBtn").onclick = () => { const q = $("#stForm").q.value.trim(); api.studio_plan(q); $("#stForm").q.value = ""; };
+$("#stClose").onclick = closeStudio;
 
 /* ---------- mesajlaşma ---------- */
 function showMsgPreview(ev) {
@@ -684,7 +764,7 @@ function setLayer(name) {
 }
 $$("#mapLayers button").forEach(b => b.onclick = () => setLayer(b.dataset.layer));
 function openMap(place) {
-  closeBulletin(); closeModel();
+  closeBulletin(); closeModel(); closeStudio();
   document.body.classList.add("map-on");
   $$("#menubar [data-menu]").forEach(b => b.classList.toggle("on", b.dataset.menu === "map"));
   initMap().then(() => { setTimeout(() => map && map.invalidateSize(), 320); if (place) mapShow(place); });
@@ -1228,7 +1308,8 @@ function demoApi() {
     init: async () => ({ app: "NOVA", version: "1.3.0", about, settings, voices: [{ id: "tr-TR-AhmetNeural", name: "Ahmet (Türkçe, erkek)" }, { id: "tr-TR-EmelNeural", name: "Emel (Türkçe, kadın)" }], state: "listening", awake: true, mic, ready: true, timers: [{ id: 1, label: "Çay", end: Date.now() + 540000 }], update: { available: true, latest: "1.3.1" } }),
     send_text: async t => { addMsg("user", t); setState("thinking"); setTimeout(() => { addMsg("nova", "Bu bir önizleme. Gerçek uygulamada yanıtı Gemini ya da ChatGPT verir."); setState("listening"); }, 1200); },
     speech_done: async () => {}, stop_speaking: async () => {}, cancel_timer: async () => {},
-    daily_bulletin: async () => {}, model3d: async () => {}, save_model: async (n, b, e) => ({ ok: true, path: n + "." + e }),
+    daily_bulletin: async () => {}, model3d: async () => {}, studio_design: async () => {}, studio_plan: async () => {}, studio_sync: async () => {},
+    save_image: async () => ({ ok: true, path: "Resimler\\NOVA Tasarımlar" }), save_model: async (n, b, e) => ({ ok: true, path: n + "." + e }),
     contacts: async () => [], apps: async () => ({ whatsapp: true }), phone_info: async () => ({ enabled: false }), hide: async () => {}, msg_send: async () => ({ ok: true, text: "Demo" }), msg_confirm: async () => true, share: async () => true,
     toggle_mic: async () => (mic = !mic), set_awake: async a => setState(a ? "listening" : "sleeping"),
     save_settings: async v => ({ settings: Object.assign(settings, v), ready: true }),

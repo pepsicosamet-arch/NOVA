@@ -52,7 +52,7 @@ body:not([data-view=home]) .panels{display:block}
 body[data-view=news] .view[data-view=news],body[data-view=tools] .view[data-view=tools],body[data-view=ev] .view[data-view=ev],
 body[data-view=pc] .view[data-view=pc],body[data-view=tv] .view[data-view=tv],body[data-view=chips] .view[data-view=chips],
 body[data-view=settings] .view[data-view=settings],body[data-view=about] .view[data-view=about],
-body[data-view=camera] .view[data-view=camera],body[data-view=model] .view[data-view=model]{display:block;animation:in .25s ease}
+body[data-view=camera] .view[data-view=camera],body[data-view=model] .view[data-view=model],body[data-view=studio] .view[data-view=studio]{display:block;animation:in .25s ease}
 @keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 h2{font-size:22px;margin:8px 0 12px} h3{font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:var(--mut);margin:20px 0 10px;font-weight:600} h4{margin:16px 0 8px;font-size:13px;color:var(--mut);font-weight:600}
 
@@ -206,3 +206,21 @@ body:not([data-view=home]) .banner{display:none}
 .m3d-msg{position:absolute;left:12px;right:12px;bottom:14px;margin:0;text-align:center;padding:10px;border-radius:12px;background:rgba(5,7,15,.8);border:1px solid var(--line);font-size:13.5px;pointer-events:none}
 body.m3d-busy .m3d-msg{border-color:var(--acc)}
 .m3d-foot span{flex:1 1 100%;font-weight:600}
+
+/* sosyal medya stüdyosu */
+.st-tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 10px}
+.st-tabs::-webkit-scrollbar{display:none}
+.st-tabs button{flex:none;padding:8px 13px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--mut);font:inherit;font-size:13.5px}
+.st-tabs button.on{background:var(--acc);border-color:var(--acc);color:#04050b;font-weight:600}
+.st-stage{position:relative;display:flex;align-items:center;justify-content:center;min-height:260px;max-height:62vh;padding:10px;margin-bottom:10px;border-radius:18px;border:1px solid var(--line);background:repeating-conic-gradient(rgba(255,255,255,.04) 0 25%,transparent 0 50%) 0 0/20px 20px}
+.st-stage canvas{max-width:100%;max-height:58vh;border-radius:8px;box-shadow:0 16px 40px -16px #000}
+.st-fields{display:flex;flex-direction:column;gap:8px}
+.st-fields textarea{font:inherit;color:var(--txt);background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:12px;padding:12px 14px;width:100%;box-sizing:border-box;resize:vertical;outline:none;user-select:text}
+.st-row{display:flex;gap:8px}.st-row>*{flex:1;min-width:0}
+.st-colors label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut)}
+.st-colors input{height:40px;padding:3px}
+.st-btn{display:flex;align-items:center;justify-content:center;padding:11px 10px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--txt);font:inherit;font-size:14px;text-align:center}
+.st-btn.primary{background:var(--acc);color:#04050b;border:0;font-weight:700}
+.st-plan{padding-left:20px;margin:6px 0;display:flex;flex-direction:column;gap:10px}
+.st-plan li em{display:block;color:var(--mut);font-style:normal;font-size:13px}
+body.st-busy #stMsg{border-color:var(--acc)}

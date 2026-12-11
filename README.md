@@ -70,6 +70,12 @@ Kurduktan sonra NOVA yeni sürümleri kendisi bulur. Üst çubukta **"Yeni sür�
 - Harita artık ortada büyük bir ekran olarak açılıyor. Koyu, sokak ve uydu görünümü var.
 - "Konumum" düğmesi, araçla ya da yürüyerek yol tarifi ve WhatsApp'ta paylaşma da eklendi.
 
+**Sosyal medya stüdyosu**
+- "Instagram için zeytinyağı paylaşımı tasarla", "Kampanya için hikâye hazırla", "YouTube kapağı yap: …": yapay zekâ görseli, paylaşım metnini ve etiketleri hazırlar
+- 6 şablon (renk geçişli, güçlü başlık, sade, ikiye bölünmüş, alıntı, kampanya) · 4 format (gönderi 1:1, dikey 4:5, hikâye 9:16, YouTube 16:9)
+- Kendi fotoğrafını ekle, yazıları ve renkleri elle değiştir, "Tasarımı daha koyu yap" diye sesle düzelt, PNG kaydet, metni kopyala
+- "Zeytinyağı için içerik planı hazırla": 7 günlük plan; bir güne tıkla, o günün tasarımı hazırlansın
+
 **Günün bülteni**
 - "Günün bülteni", "Bugün neler oldu?": gündem, ekonomi, dünya, spor, hava ve piyasalar yapay zekâ ile radyo bülteni gibi özetlenip okunur
 - "Her sabah 8'de bülten oku": her gün o saatte kendiliğinden okur (bilgisayar) · "Sabah bültenini kapat"
