@@ -75,6 +75,11 @@ Kurduktan sonra NOVA yeni sürümleri kendisi bulur. Üst çubukta **"Yeni sür�
 - 6 şablon (renk geçişli, güçlü başlık, sade, ikiye bölünmüş, alıntı, kampanya) · 4 format (gönderi 1:1, dikey 4:5, hikâye 9:16, YouTube 16:9)
 - Kendi fotoğrafını ekle, yazıları ve renkleri elle değiştir, "Tasarımı daha koyu yap" diye sesle düzelt, PNG kaydet, metni kopyala
 - "Zeytinyağı için içerik planı hazırla": 7 günlük plan; bir güne tıkla, o günün tasarımı hazırlansın
+- "Tüm formatlarda kaydet": aynı tasarım gönderi, dikey, hikâye ve YouTube boyutlarında tek seferde
+- "Kafem için logo tasarla": 4 logo stili (amblem, monogram, yazı logo, rozet), şeffaf arka planlı PNG'leriyle
+- "Samet Şahin yazılımcı için kartvizit hazırla": 3 kartvizit stili, iletişim bilgilerini sen yazarsın
+- "Zeytinyağı için reels senaryosu yaz": sahne sahne çekim planı, ekran yazıları, müzik önerisi ve altyazı dosyası (.srt)
+- "Yoruma cevap yaz: …": gelen yoruma samimi, profesyonel ve kısa üç cevap önerisi
 
 **Günün bülteni**
 - "Günün bülteni", "Bugün neler oldu?": gündem, ekonomi, dünya, spor, hava ve piyasalar yapay zekâ ile radyo bülteni gibi özetlenip okunur

@@ -224,3 +224,8 @@ body.m3d-busy .m3d-msg{border-color:var(--acc)}
 .st-plan{padding-left:20px;margin:6px 0;display:flex;flex-direction:column;gap:10px}
 .st-plan li em{display:block;color:var(--mut);font-style:normal;font-size:13px}
 body.st-busy #stMsg{border-color:var(--acc)}
+.st-pre{margin:0 0 8px;max-height:46vh;overflow:auto;white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:12px;padding:12px;user-select:text}
+.st-replies{display:flex;flex-direction:column;gap:8px}
+.st-reply{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
+.st-reply small{display:block;color:var(--acc);font-weight:700;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;margin-bottom:4px}
+.st-fields h3{margin:10px 0 0;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}

@@ -549,22 +549,28 @@ async function m3dSubmit(edit) {
 const PLAN_SYS = "Sen NOVA'nın sosyal medya stratejistisin. Verilen konu ya da marka için 7 günlük, uygulanabilir bir içerik planı hazırlarsın. YALNIZCA geçerli JSON döndür.\n" +
   'Biçim: {"title": "plan başlığı", "days": [{"day": "Pazartesi", "format": "post | story | reels | youtube", "idea": "paylaşım fikri, 1-2 cümle", "headline": "görsel başlığı önerisi (en fazla 7 kelime)", "time": "önerilen saat, ör. 19:30"}]}\n' +
   "Kurallar: Günleri çeşitlendir (tanıtım, eğitici, kamera arkası, soru/etkileşim, müşteri yorumu isteği, kampanya, eğlence). Türkiye'de etkileşimin yüksek olduğu saatleri öner. Gerçek olmayan fiyat ya da iddia uydurma.";
-const st = { design: null, fmt: "post", photo: null, busy: false };
+const st = { design: null, fmt: "post", photo: null, busy: false, video: null };
 function stMsgSet(t, busy) { const el = $("#stMsg"); el.hidden = !t; if (t) el.textContent = t; document.body.classList.toggle("st-busy", !!busy); }
 function stInit() {
-  if ($("#stTpl").children.length) return;
-  $("#stTpl").innerHTML = Object.entries(NovaStudio.TEMPLATES).map(([k, v]) => `<button data-tpl="${k}">${v}</button>`).join("");
-  $$("#stTpl button").forEach(b => b.onclick = () => { if (!st.design) return toast("Önce bir tasarım oluştur."); st.design.template = b.dataset.tpl; stDraw(); });
+  const map = NovaStudio.templatesFor(st.fmt), key = Object.keys(map).join();
+  if ($("#stTpl").dataset.key !== key) {
+    $("#stTpl").dataset.key = key;
+    $("#stTpl").innerHTML = Object.entries(map).map(([k, v]) => `<button data-tpl="${k}">${v}</button>`).join("");
+    $$("#stTpl button").forEach(b => b.onclick = () => { if (!st.design) return toast("Önce bir tasarım oluştur."); st.design.template = b.dataset.tpl; stDraw(); });
+  }
+  $("#stInfo").hidden = st.fmt !== "card";
 }
 function stFill() {
   const d = st.design; if (!d) return;
   $("#stHead").value = d.headline || ""; $("#stSub").value = d.sub || ""; $("#stCta").value = d.cta || "";
   $("#stBadge").value = d.badge || ""; $("#stEmoji").value = d.emoji || ""; $("#stHandle").value = d.handle ? "@" + d.handle : "";
   $("#stBg").value = d.palette.bg; $("#stBg2").value = d.palette.bg2; $("#stAcc").value = d.palette.accent;
+  $("#stInfo").value = (d.info || []).join("\n");
   $("#stCaption").value = (d.caption || "") + (d.hashtags && d.hashtags.length ? "\n\n" + d.hashtags.map(h => "#" + h).join(" ") : "");
 }
 function stDraw() {
   if (!st.design) return;
+  stInit();
   NovaStudio.render($("#stCanvas"), st.design, st.fmt, st.photo);
   $$("#stTpl button").forEach(b => b.classList.toggle("on", b.dataset.tpl === st.design.template));
   $$("#stFmt button").forEach(b => b.classList.toggle("on", b.dataset.f === st.fmt));
@@ -582,14 +588,17 @@ async function stMake(topic, fmt, edit) {
   st.busy = true; go("studio"); stInit();
   if (fmt) st.fmt = fmt;
   stMsgSet(`“${topic}” hazırlanıyor… Bu birkaç saniye sürebilir.`, true); setState("thinking"); caption("Tasarlıyorum…");
-  const where = { story: "Instagram hikâyesi / Reels kapağı (dikey 9:16)", thumb: "YouTube kapak görseli (16:9, kısa ve çok dikkat çekici başlık)", tall: "Instagram dikey gönderi (4:5)" }[st.fmt] || "Instagram gönderisi (kare)";
-  const prompt = edit && st.design ? "Mevcut tasarım:\n" + JSON.stringify(st.design) + `\n\nİstek: ${topic}\n\nGüncellenmiş tasarımın TAMAMINI aynı JSON biçiminde döndür.` : `Paylaşım türü: ${where}.\nKonu: ${topic}`;
+  stInit();
+  const prompt = edit && st.design ? "Mevcut tasarım:\n" + JSON.stringify(st.design) + `\n\nİstek: ${topic}\n\nGüncellenmiş tasarımın TAMAMINI aynı JSON biçiminde döndür.` : NovaStudio.promptFor(topic, st.fmt);
   try {
     const raw = await stAI(prompt, NovaStudio.SYSTEM);
     const d = NovaStudio.parse(JSON.stringify(raw));
     d.handle = (st.design && st.design.handle) || S.brand_handle || "";
     st.design = d; stMsgSet(""); stFill(); stDraw();
-    return edit ? "Tasarımı güncelledim." : "Tasarım hazır. Paylaşım metni ve etiketler de altında. Şablonu ve renkleri değiştirebilir, kaydedip paylaşabilirsin.";
+    if (edit) return "Tasarımı güncelledim.";
+    if (st.fmt === "logo") return "Logo hazır. Stiller arasında geçiş yapabilir, kaydederken şeffaf hâllerini de alabilirsin.";
+    if (st.fmt === "card") return "Kartvizit hazır. İletişim bilgilerini altta düzenleyebilirsin.";
+    return "Tasarım hazır. Paylaşım metni ve etiketler de altında. Şablonu ve renkleri değiştirebilir, kaydedip paylaşabilirsin.";
   } catch (e) { stMsgSet(st.design ? "" : "Hazırlanamadı. Bir daha dene ya da biraz daha açık tarif et."); return e.message || String(e); }
   finally { st.busy = false; document.body.classList.remove("st-busy"); }
 }
@@ -605,6 +614,41 @@ async function stPlanMake(topic) {
     return `${days.length} günlük içerik planın hazır. ${days[0].day || "İlk gün"} için önerim: ${days[0].idea}`;
   } catch (e) { stMsgSet(st.design ? "" : "Plan hazırlanamadı."); return e.message || String(e); }
   finally { document.body.classList.remove("st-busy"); }
+}
+async function stJSON(prompt, system, label) {
+  go("studio"); stInit(); stMsgSet(st.design ? "" : `${label} hazırlanıyor…`, true); setState("thinking"); caption(label + " hazırlanıyor…");
+  try { return await stAI(prompt, system); } finally { document.body.classList.remove("st-busy"); }
+}
+async function stVideoMake(topic) {
+  try {
+    const v = NovaStudio.parseVideo(JSON.stringify(await stJSON(`Kısa video konusu: ${topic || (st.design && st.design.headline) || "kişisel marka için tanıtım"}. Senaryoyu yaz.`, NovaStudio.VIDEO_SYSTEM, "Video senaryosu")));
+    st.video = v; stMsgSet(st.design ? "" : "Senaryo aşağıda.");
+    $("#stVideoBox").hidden = false; $("#stVideoTitle").textContent = "🎬 " + v.title; $("#stVideo").textContent = NovaStudio.videoText(v);
+    setTimeout(() => $("#stVideoBox").scrollIntoView({ behavior: "smooth" }), 100);
+    return `${v.scenes.length} sahnelik senaryon hazır.` + (v.hook ? ` Açılış cümlen: ${v.hook.replace(/[.!?]*$/, ".")}` : "");
+  } catch (e) { stMsgSet(st.design ? "" : "Senaryo hazırlanamadı."); return /JSON|Senaryo|Unexpected/i.test(e.message) ? "Senaryoyu hazırlayamadım, bir daha dener misin?" : e.message; }
+}
+async function stReplyMake(comment) {
+  if (!comment) return "Hangi yoruma cevap yazayım?";
+  try {
+    const r = NovaStudio.parseReplies(JSON.stringify(await stJSON(`Gelen yorum: "${comment}"\nBu yoruma 3 farklı tonda cevap öner.`, NovaStudio.REPLY_SYSTEM, "Yorum cevabı")));
+    if (!$("#stComment").value) $("#stComment").value = comment;
+    stMsgSet(st.design ? "" : "Cevap önerileri aşağıda.");
+    $("#stReplies").innerHTML = r.replies.map((x, i) => `<div class="st-reply" data-i="${i}"><small>${esc(x.tone)}</small>${esc(x.text)}</div>`).join("") + '<p class="note">Kopyalamak için bir cevaba dokun.</p>';
+    $$("#stReplies .st-reply").forEach(el => el.onclick = () => { const t = r.replies[+el.dataset.i].text; if (N) N.copy(t); else navigator.clipboard && navigator.clipboard.writeText(t); toast("✓ Kopyalandı"); });
+    setTimeout(() => $("#stReplies").scrollIntoView({ behavior: "smooth" }), 100);
+    return `${r.replies.length} cevap önerim var. İlki: ${r.replies[0].text}`;
+  } catch (e) { return /JSON|Cevap|Unexpected/i.test(e.message) ? "Cevap hazırlayamadım, bir daha dener misin?" : e.message; }
+}
+function stSaveAll() {
+  if (!st.design) return toast("Önce bir tasarım oluştur.");
+  const c = document.createElement("canvas"), base = (st.design.headline || "tasarim").replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 30), stamp = Date.now().toString(36);
+  const out = [];
+  const add = (tag, fmt, opts) => { NovaStudio.render(c, st.design, fmt, st.photo, opts || {}); const w = N && N.saveFile ? N.saveFile(`${base}_${tag}_${stamp}.png`, c.toDataURL("image/png").split(",")[1], "image/png") : ""; if (w) out.push(w); };
+  if (st.fmt === "logo") { add("logo", "logo"); add("seffaf-koyu", "logo", { transparent: true, ink: "#111318" }); add("seffaf-acik", "logo", { transparent: true, ink: "#ffffff" }); }
+  else if (st.fmt === "card") add("kartvizit", "card");
+  else NovaStudio.SOCIAL.forEach(f => add(f, f));
+  toast(out.length ? `✓ ${out.length} görsel Resimler/NOVA klasörüne kaydedildi` : "Kaydedilemedi", 4000);
 }
 function stSave() {
   if (!st.design) return toast("Önce bir tasarım oluştur.");
@@ -670,8 +714,11 @@ async function command(raw) {
   }
 
   // sosyal medya stüdyosu
-  if (/^(tasarımı|görseli|paylaşımı) (kaydet|indir)/.test(n)) { stSave(); return "Tasarımı kaydediyorum."; }
+  if (/^(tasarımı|görseli|paylaşımı|logoyu|kartviziti) (kaydet|indir)/.test(n)) { stSave(); return "Tasarımı kaydediyorum."; }
   const stc = NovaStudio.command(n);
+  if (stc && stc[0] === "saveall") { stSaveAll(); return "Tasarımı bütün formatlarda kaydediyorum."; }
+  if (stc && stc[0] === "video") return stVideoMake(stc[1]);
+  if (stc && stc[0] === "reply") return stReplyMake(stc[1]);
   if (stc && stc[0] === "plan") return stPlanMake(stc[1]);
   if (stc && (stc[0] === "design" || st.design)) return stMake(stc[1], stc[2], stc[0] === "edit");
 
@@ -1198,7 +1245,13 @@ $("#m3dForm").onsubmit = e => { e.preventDefault(); m3dSubmit(false); };
 $("#stForm").onsubmit = async e => { e.preventDefault(); const q = e.target.q.value.trim(); if (!q) return toast("Ne paylaşacaksın?"); e.target.q.value = ""; e.target.q.blur(); speak(await stMake(q, st.fmt, false)); };
 $("#stEdit").onclick = async () => { const q = $("#stForm").q.value.trim(); if (!q) return toast("Yukarıya ne değişsin yaz: ör. daha koyu renkler"); if (!st.design) return toast("Önce bir tasarım oluştur."); $("#stForm").q.value = ""; speak(await stMake(q, null, true)); };
 $("#stPlanBtn").onclick = async () => { const q = $("#stForm").q.value.trim(); $("#stForm").q.value = ""; speak(await stPlanMake(q)); };
-$$("#stFmt button").forEach(b => b.onclick = () => { st.fmt = b.dataset.f; $$("#stFmt button").forEach(x => x.classList.toggle("on", x === b)); stDraw(); });
+$$("#stFmt button").forEach(b => b.onclick = () => { st.fmt = b.dataset.f; $$("#stFmt button").forEach(x => x.classList.toggle("on", x === b)); stInit(); stDraw(); });
+$("#stInfo").addEventListener("input", () => { if (st.design) { st.design.info = $("#stInfo").value.split("\n").map(x => x.trim()).filter(Boolean).slice(0, 6); stDraw(); } });
+$("#stSaveAll").onclick = stSaveAll;
+$("#stVideoBtn").onclick = async () => { const q = $("#stForm").q.value.trim(); $("#stForm").q.value = ""; speak(await stVideoMake(q)); };
+$("#stReplyBtn").onclick = async () => { const q = $("#stComment").value.trim(); if (!q) return toast("Önce gelen yorumu yapıştır."); speak(await stReplyMake(q)); };
+$("#stVidCopy").onclick = () => { if (!st.video) return; const t = NovaStudio.videoText(st.video); if (N) N.copy(t); else navigator.clipboard && navigator.clipboard.writeText(t); toast("✓ Kopyalandı"); };
+$("#stVidSrt").onclick = () => { if (!st.video) return; const b64 = btoa(unescape(encodeURIComponent("\ufeff" + NovaStudio.srt(st.video)))); const w = N && N.saveFile ? N.saveFile(st.video.title.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 30) + "_" + Date.now().toString(36) + ".srt", b64, "application/x-subrip") : ""; toast(w ? "✓ Altyazı kaydedildi: " + w : "Kaydedilemedi", 4000); };
 const stBind = (id, fn) => $(id).addEventListener("input", () => { if (st.design) { fn($(id).value); stDraw(); } });
 stBind("#stHead", v => st.design.headline = v); stBind("#stSub", v => st.design.sub = v);
 stBind("#stCta", v => st.design.cta = v); stBind("#stBadge", v => st.design.badge = v);

@@ -107,8 +107,9 @@
   <section class="studioview" id="studioview" aria-label="Sosyal medya stüdyosu">
     <div class="mv-head">
       <form class="mv-search" id="stForm" autocomplete="off"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></svg><input name="q" placeholder="Ne paylaşacaksın? (ör. yeni hasat soğuk sıkım zeytinyağı, %20 indirim)">
-        <select name="fmt" id="stFmt" title="Format"><option value="post">Gönderi 1:1</option><option value="tall">Dikey 4:5</option><option value="story">Hikâye 9:16</option><option value="thumb">YouTube 16:9</option></select>
+        <select name="fmt" id="stFmt" title="Format"><option value="post">Gönderi 1:1</option><option value="tall">Dikey 4:5</option><option value="story">Hikâye 9:16</option><option value="thumb">YouTube 16:9</option><option value="logo">Logo</option><option value="card">Kartvizit</option></select>
         <button class="primary">Tasarla</button><button type="button" class="mv-btn" id="stEdit" title="Mevcut tasarımı bu isteğe göre değiştir">Değiştir</button></form>
+      <button class="mv-btn" id="stVideoBtn" title="Reels / TikTok / Shorts senaryosu ve altyazı">🎬 Senaryo</button>
       <button class="mv-btn" id="stPlanBtn" title="7 günlük içerik planı">📅 Plan</button>
       <button class="mv-btn" id="stClose" title="Kapat">✕</button>
     </div>
@@ -120,11 +121,17 @@
           <input id="stHead" placeholder="Başlık"><textarea id="stSub" rows="2" placeholder="Alt metin"></textarea>
           <div class="st-row"><input id="stCta" placeholder="Eylem çağrısı"><input id="stBadge" placeholder="Etiket (YENİ, %20…)"></div>
           <div class="st-row"><input id="stEmoji" placeholder="Emoji" maxlength="8"><input id="stHandle" placeholder="@hesabın"></div></div>
+        <div class="st-group" id="stInfoBox" hidden><b>İletişim bilgileri</b><textarea id="stInfo" rows="3" placeholder="Her satıra bir bilgi: telefon, e-posta, web, adres"></textarea></div>
         <div class="st-group"><b>Renkler</b><div class="st-row st-colors">
           <label>Arka plan<input type="color" id="stBg"></label><label>Geçiş<input type="color" id="stBg2"></label><label>Vurgu<input type="color" id="stAcc"></label></div></div>
         <div class="st-group"><b>Fotoğraf</b><div class="st-row"><label class="mv-btn st-file">🖼 Fotoğraf ekle<input type="file" id="stPhoto" accept="image/*" hidden></label><button class="mv-btn" id="stNoPhoto">Kaldır</button></div></div>
         <div class="st-group"><b>Paylaşım metni</b><textarea id="stCaption" rows="5" placeholder="Açıklama ve etiketler burada çıkar"></textarea>
-          <div class="st-row"><button class="mv-btn" id="stCopy">📋 Metni kopyala</button><button class="mv-btn primary-ish" id="stSave">⬇ PNG kaydet</button></div></div>
+          <div class="st-row"><button class="mv-btn" id="stCopy">📋 Metni kopyala</button><button class="mv-btn primary-ish" id="stSave">⬇ PNG kaydet</button></div>
+          <button class="mv-btn" id="stSaveAll" title="Gönderi, dikey, hikâye ve YouTube boyutlarının hepsi (logoda şeffaf hâlleri)">⬇ Tüm formatları kaydet</button></div>
+        <div class="st-group" id="stVideoBox" hidden><b id="stVideoTitle">Video senaryosu</b><pre class="st-pre" id="stVideo"></pre>
+          <div class="st-row"><button class="mv-btn" id="stVidCopy">📋 Kopyala</button><button class="mv-btn" id="stVidSrt" title="Altyazı dosyası: CapCut, Premiere, YouTube">⬇ Altyazı (.srt)</button><button class="mv-btn" id="stVidTxt">⬇ .txt</button></div></div>
+        <div class="st-group"><b>Yorumlara cevap</b><textarea id="stComment" rows="2" placeholder="Gelen yorumu buraya yapıştır"></textarea>
+          <button class="mv-btn" id="stReplyBtn">💬 Cevap öner</button><div class="st-replies" id="stReplies"></div></div>
         <div class="st-group" id="stPlanBox" hidden><b id="stPlanTitle">İçerik planı</b><ol class="st-plan" id="stPlan"></ol></div>
       </div>
     </div>
@@ -274,6 +281,8 @@
       <li><q>Güncellemeleri kontrol et</q></li>
       <li><q>Günün bülteni</q> · <q>Bugün neler oldu?</q> · <q>Her sabah 8'de bülten oku</q></li>
       <li><q>Instagram için zeytinyağı paylaşımı tasarla</q> · <q>Kampanya için hikâye hazırla</q> · <q>YouTube kapağı yap: …</q></li>
+      <li><q>Zeytinyağı için reels senaryosu yaz</q> · <q>Yoruma cevap yaz: …</q> · <q>Tüm formatlarda kaydet</q></li>
+      <li><q>Kafem için logo tasarla</q> · <q>Samet Şahin yazılımcı için kartvizit hazırla</q></li>
       <li><q>Tasarımı daha koyu yap</q> · <q>Tasarımı kaydet</q> · <q>Zeytinyağı için içerik planı hazırla</q></li>
       <li><q>3D araba modeli yap</q> · <q>Modeli kırmızı yap</q> · <q>Modeli kaydet</q></li>
       <li><q>Kameradaki yazıyı oku</q> · <q>Kamerada ne görüyorsun?</q></li>

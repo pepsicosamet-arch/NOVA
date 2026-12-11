@@ -9,7 +9,10 @@
     tall:  { w: 1080, h: 1350, name: "Instagram dikey (4:5)" },
     story: { w: 1080, h: 1920, name: "Hikâye / Reels kapağı (9:16)" },
     thumb: { w: 1280, h: 720,  name: "YouTube kapağı (16:9)" },
+    logo:  { w: 1024, h: 1024, name: "Logo" },
+    card:  { w: 1050, h: 600,  name: "Kartvizit (85×55 mm)" },
   };
+  const SOCIAL = ["post", "tall", "story", "thumb"];
   const TEMPLATES = {
     gradient: "Renk geçişli",
     bold: "Güçlü başlık",
@@ -18,6 +21,9 @@
     quote: "Alıntı / söz",
     sale: "Kampanya / indirim",
   };
+  const LOGO_T = { emblem: "Amblem", monogram: "Monogram", wordmark: "Yazı logo", badge: "Rozet" };
+  const CARD_T = { classic: "Klasik", modern: "Modern", bold: "Güçlü" };
+  const templatesFor = fmt => (fmt === "logo" ? LOGO_T : fmt === "card" ? CARD_T : TEMPLATES);
   const FONT = '"Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
   const SERIF = 'Georgia, "Times New Roman", "Noto Serif", serif';
 
@@ -78,7 +84,9 @@
   // Basit, tekrarlanabilir rastgelelik: aynı tasarım hep aynı süslemelerle çizilsin
   function rng(seed) { let s = 0; for (const ch of String(seed)) s = (s * 31 + ch.charCodeAt(0)) | 0; return () => { s = (s * 1664525 + 1013904223) | 0; return ((s >>> 0) % 10000) / 10000; }; }
 
-  function render(canvas, design, fmt = "post", photo = null) {
+  function render(canvas, design, fmt = "post", photo = null, opts = {}) {
+    if (fmt === "logo") return renderLogo(canvas, design || {}, opts);
+    if (fmt === "card") return renderCard(canvas, design || {}, photo);
     const F = FORMATS[fmt] || FORMATS.post, W = F.w, H = F.h;
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext("2d");
@@ -222,6 +230,178 @@
     return canvas;
   }
 
+  /* ---------- logo ---------- */
+  const initials = name => String(name || "N").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toLocaleUpperCase("tr-TR")).join("");
+  function arcText(ctx, text, cx, cy, r, start, size, color, inward) {
+    ctx.save(); ctx.font = `800 ${size}px ${FONT}`; ctx.fillStyle = color; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const chars = [...text], widths = chars.map(c => ctx.measureText(c).width + size * .12), total = widths.reduce((a, b) => a + b, 0);
+    let a = start - (total / r) / 2 * (inward ? -1 : 1);
+    chars.forEach((c, i) => {
+      const step = widths[i] / r * (inward ? -1 : 1);
+      a += step / 2;
+      ctx.save(); ctx.translate(cx + Math.cos(a) * r, cy + Math.sin(a) * r); ctx.rotate(a + (inward ? -Math.PI / 2 : Math.PI / 2)); ctx.fillText(c, 0, 0); ctx.restore();
+      a += step / 2;
+    });
+    ctx.restore();
+  }
+  function renderLogo(canvas, d, opts) {
+    const W = 1024, H = 1024; canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d"), P = d.palette || {};
+    const bg = hex(P.bg, "#0f1424"), bg2 = hex(P.bg2, "#25305a"), acc = hex(P.accent, "#5fe3ff");
+    const tpl = LOGO_T[d.template] ? d.template : "emblem", clear = !!opts.transparent;
+    const ink = clear ? (opts.ink || hex(P.text, "#111318")) : hex(P.text, readable(bg));
+    const name = d.headline || "Marka", tag = d.sub || "", icon = d.emoji || "";
+    if (!clear) { ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H); }
+    const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, acc); g.addColorStop(1, bg2);
+    if (tpl === "monogram") {
+      const s = 420, x = (W - s) / 2, y = 150;
+      ctx.fillStyle = g; round(ctx, x, y, s, s, 96); ctx.fill();
+      ctx.fillStyle = readable(acc); ctx.font = `900 ${initials(name).length > 1 ? 210 : 260}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(initials(name), W / 2, y + s / 2 + 8);
+      const fn = fit(ctx, name.toLocaleUpperCase("tr-TR"), 860, 130, 96, 40, 800, FONT, 1); drawLines(ctx, fn, W / 2, 640, "center", ink, 800, FONT, 1);
+      if (tag) { const ft = fit(ctx, tag, 800, 80, 40, 24, 500, FONT, 1.2); drawLines(ctx, ft, W / 2, 660 + fn.height + 10, "center", rgba(ink, .7), 500, FONT, 1.2); }
+    } else if (tpl === "wordmark") {
+      const fn = fit(ctx, name, 900, 300, 220, 60, 900, FONT, 1);
+      const y = (H - fn.height) / 2 - (tag ? 50 : 0);
+      if (icon) { ctx.font = `${Math.round(fn.size * .7)}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText(icon, W / 2, y - 20); }
+      drawLines(ctx, fn, W / 2, y, "center", ink, 900, FONT, 1);
+      ctx.fillStyle = acc; ctx.fillRect(W / 2 - 90, y + fn.height + 26, 180, 14);
+      if (tag) { const ft = fit(ctx, tag.toLocaleUpperCase("tr-TR"), 820, 70, 40, 22, 600, FONT, 1.2); drawLines(ctx, ft, W / 2, y + fn.height + 70, "center", rgba(ink, .7), 600, FONT, 1.2); }
+    } else if (tpl === "badge") {
+      const cx = W / 2, cy = H / 2, R = 420;
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = rgba(readable(acc), .85); ctx.lineWidth = 10; ctx.beginPath(); ctx.arc(cx, cy, R - 70, 0, Math.PI * 2); ctx.stroke();
+      const fg = readable(acc);
+      arcText(ctx, name.toLocaleUpperCase("tr-TR").slice(0, 28), cx, cy, R - 36, -Math.PI / 2, 52, fg, false);
+      if (tag) arcText(ctx, tag.toLocaleUpperCase("tr-TR").slice(0, 32), cx, cy, R - 36, Math.PI / 2, 36, fg, true);
+      ctx.font = `${icon ? 300 : 240}px ${FONT}`; ctx.fillStyle = fg; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(icon || initials(name), cx, cy + 10);
+    } else {
+      const cx = W / 2, cy = 380, R = 250;
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = rgba(acc, .5); ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(cx, cy, R + 28, 0, Math.PI * 2); ctx.stroke();
+      ctx.font = `${icon ? 250 : 200}px ${FONT}`; ctx.fillStyle = readable(acc); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(icon || initials(name), cx, cy + 8);
+      const fn = fit(ctx, name, 880, 150, 110, 44, 850, FONT, 1); drawLines(ctx, fn, W / 2, 700, "center", ink, 850, FONT, 1);
+      if (tag) { const ft = fit(ctx, tag, 800, 80, 40, 24, 500, FONT, 1.2); drawLines(ctx, ft, W / 2, 720 + fn.height, "center", rgba(ink, .7), 500, FONT, 1.2); }
+    }
+    return canvas;
+  }
+
+  /* ---------- kartvizit ---------- */
+  function renderCard(canvas, d, photo) {
+    const W = 1050, H = 600; canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d"), P = d.palette || {};
+    const bg = hex(P.bg, "#f6f3ec"), bg2 = hex(P.bg2, "#1d2a44"), acc = hex(P.accent, "#c8a24a");
+    const tpl = CARD_T[d.template] ? d.template : "classic";
+    const info = (d.info || []).filter(Boolean).slice(0, 6);
+    if (d.handle && !info.some(x => x.includes(d.handle))) info.push("@" + String(d.handle).replace(/^@/, ""));
+    const pad = 70;
+    const infoBlock = (x, y, color, align = "left", size = 26) => {
+      ctx.font = `500 ${size}px ${FONT}`; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = "top";
+      info.forEach((l, i) => ctx.fillText(l, x, y + i * size * 1.5));
+    };
+    if (tpl === "modern") {
+      const lw = 380;
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+      const g = ctx.createLinearGradient(0, 0, lw, H); g.addColorStop(0, bg2); g.addColorStop(1, acc);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, lw, H);
+      if (photo) cover(ctx, photo, 0, 0, lw, H);
+      else {
+        ctx.fillStyle = readable(bg2); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.font = `${d.emoji ? 150 : 130}px ${FONT}`; ctx.fillText(d.emoji || initials(d.badge || d.headline), lw / 2, H / 2 - (d.badge ? 30 : 0));
+        if (d.badge) { const fb = fit(ctx, d.badge, lw - 60, 90, 34, 20, 700, FONT, 1.15); drawLines(ctx, fb, lw / 2, H / 2 + 80, "center", readable(bg2), 700, FONT, 1.15); }
+      }
+      const ink = readable(bg), x = lw + pad * .8, w = W - x - pad * .8;
+      const fn = fit(ctx, d.headline, w, 140, 64, 34, 800, FONT, 1.05);
+      let y = drawLines(ctx, fn, x, pad + 10, "left", ink, 800, FONT, 1.05) + 10;
+      const ft = fit(ctx, d.sub, w, 80, 32, 20, 500, FONT, 1.2);
+      y = drawLines(ctx, ft, x, y, "left", acc, 500, FONT, 1.2) + 24;
+      ctx.fillStyle = rgba(ink, .2); ctx.fillRect(x, y, w, 2);
+      infoBlock(x, y + 30, rgba(ink, .85), "left", 25);
+      return canvas;
+    }
+    if (tpl === "bold") {
+      const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, bg2); g.addColorStop(1, "#05070d");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = acc; ctx.fillRect(pad, pad, 12, H - pad * 2);
+      const x = pad + 44, ink = readable(bg2);
+      if (d.emoji) { ctx.font = `110px ${FONT}`; ctx.textAlign = "right"; ctx.textBaseline = "top"; ctx.fillText(d.emoji, W - pad, pad - 10); }
+      const fn = fit(ctx, String(d.headline || "").toLocaleUpperCase("tr-TR"), W - x - pad - 140, 170, 78, 38, 900, FONT, 1);
+      let y = drawLines(ctx, fn, x, pad, "left", ink, 900, FONT, 1) + 8;
+      const ft = fit(ctx, [d.sub, d.badge].filter(Boolean).join(" · "), W - x - pad, 70, 32, 20, 600, FONT, 1.2);
+      drawLines(ctx, ft, x, y, "left", acc, 600, FONT, 1.2);
+      infoBlock(x, H - pad - info.length * 26 * 1.5 + 8, rgba(ink, .85), "left", 26);
+      return canvas;
+    }
+    // classic
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const ink = readable(bg);
+    ctx.strokeStyle = acc; ctx.lineWidth = 3; ctx.strokeRect(28, 28, W - 56, H - 56);
+    if (d.emoji || d.badge) {
+      ctx.font = `86px ${FONT}`; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = ink;
+      if (d.emoji) ctx.fillText(d.emoji, pad, pad - 6);
+      if (d.badge) { ctx.font = `700 26px ${FONT}`; ctx.fillStyle = acc; ctx.fillText(d.badge.toLocaleUpperCase("tr-TR"), pad + (d.emoji ? 110 : 0), pad + (d.emoji ? 34 : 0)); }
+    }
+    const fn = fit(ctx, d.headline, W * .55, 130, 60, 32, 300, SERIF, 1.05);
+    let y = H - pad - 150 - fn.height + 60;
+    y = drawLines(ctx, fn, pad, y, "left", ink, 300, SERIF, 1.05) + 8;
+    const ft = fit(ctx, d.sub, W * .5, 60, 28, 18, 600, FONT, 1.2);
+    drawLines(ctx, ft, pad, y, "left", acc, 600, FONT, 1.2);
+    infoBlock(W - pad, H - pad - info.length * 24 * 1.5 + 6, rgba(ink, .8), "right", 24);
+    return canvas;
+  }
+
+  /* Biçime özel ek talimat (Python tarafında da aynısı var) */
+  function kindHint(fmt) {
+    if (fmt === "logo") return "Bu bir LOGO tasarımı. headline = marka adı (kısa), sub = kısa slogan (yoksa boş), emoji = markayı temsil eden tek simge emoji (uygun değilse boş), " +
+      "template = emblem | monogram | wordmark | badge. palette: logo için sade, en fazla 3 uyumlu renk; bg açık ya da koyu tek renk. cta, badge, caption ve hashtags boş olsun.";
+    if (fmt === "card") return "Bu bir KARTVİZİT tasarımı. headline = kişinin adı soyadı, sub = unvanı / işi, badge = şirket ya da marka adı (yoksa boş), emoji = işi temsil eden tek emoji (yoksa boş), " +
+      'info = ["iletişim satırları"]: YALNIZCA kullanıcının verdiği telefon, e-posta, web, adres bilgileri; verilmeyeni uydurma, boş dizi bırak. template = classic | modern | bold. caption ve hashtags boş olsun.';
+    return "";
+  }
+
+  /* ---------- kısa video senaryosu ---------- */
+  const VIDEO_SYSTEM =
+    "Sen NOVA'nın kısa video (Reels, TikTok, YouTube Shorts) senaristisin. İstenen konu için çekilmesi kolay, ilk 2 saniyede dikkat çeken bir senaryo yazarsın. YALNIZCA geçerli JSON döndür.\n" +
+    'Biçim: {"title": "video adı", "length": toplam saniye (15-60), "hook": "ilk 2 saniyede söylenecek/yazılacak kanca cümlesi", ' +
+    '"scenes": [{"start": 0, "end": 3, "shot": "ne çekilecek, kamera açısı", "text": "ekranda görünecek kısa yazı", "voice": "söylenecek cümle (altyazı)"}], ' +
+    '"music": "uygun müzik türü önerisi (telifli şarkı adı verme)", "caption": "paylaşım açıklaması", "hashtags": ["8-12 etiket, # olmadan"]}\n' +
+    "Kurallar: 4-8 sahne; start/end saniye cinsinden ve ardışık olsun. Telefonla tek kişinin çekebileceği sahneler öner. Gerçek olmayan fiyat ya da iddia uydurma.";
+  function parseVideo(text) {
+    const r = JSON.parse(String(text || "").replace(/^```(?:json)?\s*|\s*```$/g, "").replace(/^[^{]*/, "").replace(/[^}]*$/, ""));
+    let t = 0;
+    const scenes = (r.scenes || []).filter(x => x && (x.voice || x.text || x.shot)).slice(0, 12).map(x => {
+      let a = parseFloat(x.start), b = parseFloat(x.end);
+      if (!isFinite(a) || a < t) a = t; if (!isFinite(b) || b <= a) b = a + 4; t = b;
+      return { start: a, end: b, shot: String(x.shot || ""), text: String(x.text || ""), voice: String(x.voice || "") };
+    });
+    if (!scenes.length) throw new Error("Senaryo boş");
+    return { title: String(r.title || "Kısa video"), hook: String(r.hook || ""), scenes, music: String(r.music || ""), caption: String(r.caption || ""),
+      hashtags: (Array.isArray(r.hashtags) ? r.hashtags : []).map(h => String(h).replace(/^#+/, "").replace(/\s+/g, "")).filter(Boolean).slice(0, 15) };
+  }
+  const tc = sec => { const ms = Math.round(sec * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60; return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")},${String(ms % 1000).padStart(3, "0")}`; };
+  function srt(v) { return v.scenes.filter(x => x.voice).map((x, i) => `${i + 1}\n${tc(x.start)} --> ${tc(x.end)}\n${x.voice}\n`).join("\n"); }
+  function videoText(v) {
+    const out = [`🎬 ${v.title}`, v.hook ? `Kanca: ${v.hook}` : "", ""];
+    v.scenes.forEach((x, i) => out.push(`${i + 1}) ${x.start}-${x.end} sn`, `   Çekim: ${x.shot}`, x.text ? `   Ekranda: ${x.text}` : "", x.voice ? `   Ses: ${x.voice}` : "", ""));
+    if (v.music) out.push(`🎵 Müzik: ${v.music}`, "");
+    out.push(v.caption, v.hashtags.map(h => "#" + h).join(" "));
+    return out.filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n").trim();
+  }
+
+  /* ---------- yorumlara cevap ---------- */
+  const REPLY_SYSTEM =
+    "Sen NOVA'nın sosyal medya topluluk yöneticisisin. Bir hesaba gelen yoruma, hesap sahibi adına cevap önerileri yazarsın. YALNIZCA geçerli JSON döndür.\n" +
+    'Biçim: {"sentiment": "olumlu | olumsuz | soru | nötr", "replies": [{"tone": "Samimi", "text": "..."}, {"tone": "Profesyonel", "text": "..."}, {"tone": "Kısa", "text": "..."}]}\n' +
+    "Kurallar: Yorumun dilinde yaz. Kısa tut (en fazla 2 cümle). Olumsuz yorumda savunmaya geçme; özür dile, çözüm için DM'e davet et. Soruysa net cevap ver; bilmediğin bilgiyi (fiyat, stok, adres) uydurma, DM'e yönlendir. Hakaret içeren yoruma sakin ve kısa cevap öner.";
+  function parseReplies(text) {
+    const r = JSON.parse(String(text || "").replace(/^```(?:json)?\s*|\s*```$/g, "").replace(/^[^{]*/, "").replace(/[^}]*$/, ""));
+    const replies = (r.replies || []).filter(x => x && x.text).slice(0, 4).map(x => ({ tone: String(x.tone || ""), text: String(x.text) }));
+    if (!replies.length) throw new Error("Cevap yok");
+    return { sentiment: String(r.sentiment || ""), replies };
+  }
+
   /* Yapay zekâ için talimat (Python tarafında da aynısı var) */
   const SYSTEM =
     "Sen NOVA'nın sosyal medya tasarımcısı ve metin yazarısın. İstenen paylaşım için çarpıcı bir görsel tasarım tarifi ve paylaşım metni hazırlarsın. " +
@@ -242,8 +422,9 @@
     const r = JSON.parse(t.slice(a, b + 1)), P = r.palette || {};
     const s = (v, n) => String(v || "").replace(/\s+/g, " ").trim().slice(0, n);
     return {
-      headline: s(r.headline, 90) || "NOVA", sub: s(r.sub, 200), cta: s(r.cta, 40), badge: s(r.badge, 24), emoji: s(r.emoji, 8),
-      template: TEMPLATES[r.template] ? r.template : "gradient",
+      headline: s(r.headline, 90) || "NOVA", sub: s(r.sub, 200), cta: s(r.cta, 40), badge: s(r.badge, 40), emoji: s(r.emoji, 8),
+      template: TEMPLATES[r.template] || LOGO_T[r.template] || CARD_T[r.template] ? r.template : "gradient",
+      info: (Array.isArray(r.info) ? r.info : []).map(x => s(x, 60)).filter(Boolean).slice(0, 6),
       palette: { bg: hex(P.bg, "#101a3a"), bg2: hex(P.bg2, "#3a1d6e"), accent: hex(P.accent, "#5fe3ff"), text: hex(P.text, "") || undefined },
       caption: String(r.caption || "").trim().slice(0, 2000),
       hashtags: (Array.isArray(r.hashtags) ? r.hashtags : String(r.hashtags || "").split(/[\s,]+/)).map(h => String(h).replace(/^#+/, "").replace(/\s+/g, "")).filter(Boolean).slice(0, 20),
@@ -258,6 +439,16 @@
       const m = n.match(/^(?:bana |bir )*(.+?)\s+(?:için|hakkında)\s+(?:bir\s+)?(?:haftalık\s+|aylık\s+)?(?:içerik|paylaşım)/) || n.match(/plan\p{L}*\s*[:,]\s*(.+)$/u);
       return ["plan", m ? m[1].replace(/^(haftalık|aylık)\s+/, "") : ""];
     }
+    if (/(tüm|bütün) (format|boyut|ölçü)\p{L}* (kaydet|indir|hazırla|çıkar)|her formatta kaydet/u.test(n)) return ["saveall"];
+    let v = n.match(/^(?:bana |bir )*(.+?)\s+(?:için|hakkında|konulu)\s+(?:bir\s+)?(?:reels|tiktok|shorts|kısa video|video)\s+(?:senaryo|metn|script|çekim plan)\p{L}*\s+(?:yaz|hazırla|oluştur|çıkar|yap)\p{L}*$/u)
+      || n.match(/^(?:bana |bir )*(?:reels|tiktok|shorts|kısa video|video)\s+(?:senaryo|metn|script|çekim plan)\p{L}*\s+(?:yaz|hazırla|oluştur|çıkar|yap)\p{L}*\s*[:,]?\s*(.*)$/u);
+    if (v) return ["video", (v[1] || "").trim()];
+    v = n.match(/^(?:şu |bu )?yorum\p{L}* (?:cevap|yanıt)\p{L}* (?:yaz|öner|ver|hazırla|bul)\p{L}*\s*[:,]?\s*(.+)$/u)
+      || n.match(/^(.+?)\s+(?:diye|diyen|şeklindeki)?\s*yorum\p{L}* (?:cevap|yanıt)\p{L}* (?:yaz|öner|ver|hazırla|bul)\p{L}*$/u);
+    if (v) return ["reply", v[1].replace(/^["“']|["”']$/g, "").trim()];
+    v = n.match(/^(?:bana |bir )*(.+?)\s+(?:için|adına)\s+(?:bir\s+)?(logo|kartvizit)\p{L}*\s+(?:tasarla|yap|hazırla|oluştur|çiz|üret)\p{L}*$/u)
+      || n.match(/^(?:bana |bir )*(logo|kartvizit)\p{L}*\s+(?:tasarla|yap|hazırla|oluştur|çiz|üret)\p{L}*\s*[:,]?\s*(.+)$/u);
+    if (v) { const k = /logo/.test(v[0].match(/logo|kartvizit/)[0]) ? "logo" : "card"; return ["design", (v[1] === "logo" || v[1] === "kartvizit" ? v[2] : v[1]).trim(), k]; }
     const verbs = "(?:tasarla|tasarım yap|hazırla|oluştur|yap|çiz|üret)\\p{L}*";
     const kinds = "(?:sosyal medya |instagram |insta |facebook |linkedin |x |twitter |tiktok )?(?:paylaşım\\p{L}*|gönderi\\p{L}*|post\\p{L}*|hikaye\\p{L}*|hikâye\\p{L}*|story|afiş\\p{L}*|görsel\\p{L}*|tasarım\\p{L}*|youtube kapağ\\p{L}*|kapak (?:resmi|görseli)\\p{L}*|reklam görsel\\p{L}*)";
     let m = n.match(new RegExp(`^(?:bana |bir )*(.+?)\\s+(?:için|hakkında|konulu)\\s+(?:bir\\s+)?${kinds}\\s+${verbs}$`, "u"))
@@ -269,5 +460,13 @@
     return null;
   }
 
-  window.NovaStudio = { FORMATS, TEMPLATES, SYSTEM, render, parse, command };
+  /* Yapay zekâya gidecek istek metni */
+  function promptFor(topic, fmt) {
+    const where = { story: "Instagram hikâyesi / Reels kapağı (dikey 9:16)", thumb: "YouTube kapak görseli (16:9, kısa ve çok dikkat çekici başlık)", tall: "Instagram dikey gönderi (4:5)", logo: "Logo", card: "Kartvizit" }[fmt] || "Instagram gönderisi (kare)";
+    const hint = kindHint(fmt);
+    return `Paylaşım türü: ${where}.${hint ? "\n" + hint : ""}\nKonu: ${topic}`;
+  }
+
+  window.NovaStudio = { FORMATS, SOCIAL, TEMPLATES, LOGO_T, CARD_T, templatesFor, SYSTEM, VIDEO_SYSTEM, REPLY_SYSTEM,
+    render, parse, parseVideo, parseReplies, srt, videoText, kindHint, promptFor, command };
 })();

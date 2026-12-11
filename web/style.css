@@ -514,3 +514,8 @@ body.studio-on #core,body.studio-on .core-label{opacity:0}
 body.st-busy #stMsg{color:var(--ink);border-color:var(--acc);animation:m3dPulse 1.2s ease-in-out infinite}
 @media (max-width:1100px){.st-body{grid-template-columns:1fr}.st-stage{min-height:340px}}
 @media (max-width:1560px){.menubar button{padding:8px 10px;gap:6px}}
+.st-pre{margin:0;max-height:260px;overflow:auto;white-space:pre-wrap;font:12.5px/1.5 ui-monospace,Consolas,monospace;color:var(--ink);background:color-mix(in srgb,var(--bg) 60%,transparent);border:1px solid var(--line2);border-radius:9px;padding:10px}
+.st-replies{display:flex;flex-direction:column;gap:7px}
+.st-reply{border:1px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:13.5px;cursor:pointer}
+.st-reply:hover{border-color:var(--acc)}
+.st-reply small{display:block;color:var(--acc);font-weight:600;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;margin-bottom:3px}

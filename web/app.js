@@ -473,17 +473,23 @@ $("#m3dObj").onclick = () => saveModel("obj");
 $("#m3dStl").onclick = () => saveModel("stl");
 
 /* ---------- sosyal medya stüdyosu ---------- */
-const st = { design: null, fmt: "post", photo: null, plan: null };
+const st = { design: null, fmt: "post", photo: null, plan: null, video: null };
 function stMsg(t, busy) { const el = $("#stMsg"); el.hidden = !t; if (t) el.textContent = t; document.body.classList.toggle("st-busy", !!busy); }
 function openStudio() {
   closeMap(); closeBulletin(); closeModel();
   document.body.classList.add("studio-on");
   $$("#menubar [data-menu]").forEach(b => b.classList.toggle("on", b.dataset.menu === "studio"));
-  if (!$("#stTpl").children.length) {
-    $("#stTpl").innerHTML = Object.entries(NovaStudio.TEMPLATES).map(([k, v]) => `<button data-tpl="${k}">${v}</button>`).join("");
+  stTplChips();
+  if (!st.design) stMsg($("#stMsg").textContent || "Sesle söyle ya da yukarıya yaz.");
+}
+function stTplChips() {
+  const map = NovaStudio.templatesFor(st.fmt), key = Object.keys(map).join();
+  if ($("#stTpl").dataset.key !== key) {
+    $("#stTpl").dataset.key = key;
+    $("#stTpl").innerHTML = Object.entries(map).map(([k, v]) => `<button data-tpl="${k}">${v}</button>`).join("");
     $$("#stTpl button").forEach(b => b.onclick = () => { if (!st.design) return toast("Önce bir tasarım oluştur."); st.design.template = b.dataset.tpl; stDraw(true); });
   }
-  if (!st.design) stMsg($("#stMsg").textContent || "Sesle söyle ya da yukarıya yaz.");
+  $("#stInfoBox").hidden = st.fmt !== "card";
 }
 function closeStudio() {
   if (!document.body.classList.contains("studio-on")) return;
@@ -495,18 +501,21 @@ function stFill() {
   $("#stHead").value = d.headline || ""; $("#stSub").value = d.sub || ""; $("#stCta").value = d.cta || "";
   $("#stBadge").value = d.badge || ""; $("#stEmoji").value = d.emoji || ""; $("#stHandle").value = d.handle ? "@" + d.handle : "";
   $("#stBg").value = d.palette.bg; $("#stBg2").value = d.palette.bg2; $("#stAcc").value = d.palette.accent;
+  $("#stInfo").value = (d.info || []).join("\n");
   $("#stCaption").value = (d.caption || "") + (d.hashtags && d.hashtags.length ? "\n\n" + d.hashtags.map(h => "#" + h).join(" ") : "");
   $("#stFmt").value = st.fmt;
 }
 let stSyncT = 0;
 function stDraw(sync) {
   if (!st.design) return;
+  stTplChips();
   NovaStudio.render($("#stCanvas"), st.design, st.fmt, st.photo);
   $$("#stTpl button").forEach(b => b.classList.toggle("on", b.dataset.tpl === st.design.template));
   if (sync) { clearTimeout(stSyncT); stSyncT = setTimeout(() => api.studio_sync(st.design, st.fmt), 600); }
 }
 async function studioEvent(ev) {
   if (ev.action === "save") return stSave();
+  if (ev.action === "saveall") return stSaveAll();
   openStudio();
   if (ev.action === "busy") stMsg(`“${ev.prompt}” hazırlanıyor… Bu birkaç saniye sürebilir.`, true);
   else if (ev.action === "error") stMsg(st.design ? "" : "Hazırlanamadı. Bir daha dene ya da biraz daha açık tarif et.");
@@ -514,6 +523,18 @@ async function studioEvent(ev) {
     const d = NovaStudio.parse(JSON.stringify(ev.design));
     d.handle = (st.design && st.design.handle) || ev.handle || "";
     st.design = d; st.fmt = ev.fmt || st.fmt; stMsg(""); stFill(); stDraw(false);
+  } else if (ev.action === "video") {
+    let v; try { v = NovaStudio.parseVideo(JSON.stringify(ev.video)); } catch (e) { return stMsg("Senaryo okunamadı."); }
+    st.video = v; stMsg(st.design ? "" : "Senaryo yan tarafta. Kapak görseli için konuyu yazıp Tasarla'ya bas.");
+    $("#stVideoBox").hidden = false; $("#stVideoTitle").textContent = "🎬 " + v.title; $("#stVideo").textContent = NovaStudio.videoText(v);
+    $("#stVideoBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } else if (ev.action === "replies") {
+    let r; try { r = NovaStudio.parseReplies(JSON.stringify(ev.replies)); } catch (e) { return stMsg("Cevaplar okunamadı."); }
+    stMsg(st.design ? "" : "Cevap önerileri yan tarafta. Birine tıklarsan kopyalanır.");
+    if (ev.comment && !$("#stComment").value) $("#stComment").value = ev.comment;
+    $("#stReplies").innerHTML = r.replies.map((x, i) => `<div class="st-reply" data-i="${i}" title="Kopyalamak için tıkla"><small>${esc(x.tone)}</small>${esc(x.text)}</div>`).join("");
+    $$("#stReplies .st-reply").forEach(el => el.onclick = () => stCopyText(r.replies[+el.dataset.i].text));
+    $("#stReplies").scrollIntoView({ behavior: "smooth", block: "nearest" });
   } else if (ev.action === "plan") {
     stMsg(st.design ? "" : "Plandan bir güne tıkla, o günün tasarımını hazırlayayım.");
     const p = ev.plan; st.plan = p; $("#stPlanBox").hidden = false; $("#stPlanTitle").textContent = p.title || "İçerik planı";
@@ -523,6 +544,17 @@ async function studioEvent(ev) {
       api.studio_design(`${x.headline || ""}. ${x.idea || ""}`, fmt, false);
     });
   }
+}
+async function stCopyText(t) { try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select(); document.execCommand("copy"); a.remove(); } toast("✓ Kopyalandı"); }
+async function stSaveAll() {
+  if (!st.design) return toast("Önce bir tasarım oluştur.");
+  const c = document.createElement("canvas"), items = [];
+  const add = (tag, fmt, opts) => { NovaStudio.render(c, st.design, fmt, st.photo, opts || {}); items.push({ tag, b64: c.toDataURL("image/png").split(",")[1] }); };
+  if (st.fmt === "logo") { add("logo", "logo"); add("seffaf-koyu", "logo", { transparent: true, ink: "#111318" }); add("seffaf-acik", "logo", { transparent: true, ink: "#ffffff" }); }
+  else if (st.fmt === "card") add("kartvizit", "card");
+  else NovaStudio.SOCIAL.forEach(f => add(f, f));
+  const r = await api.save_images(st.design.headline || "tasarim", items);
+  toast(`✓ ${items.length} görsel kaydedildi: ${(r && r.folder) || "Resimler\\NOVA Tasarımlar"}`);
 }
 async function stSave() {
   if (!st.design) return toast("Önce bir tasarım oluştur.");
@@ -537,7 +569,14 @@ stBind("#stCta", v => st.design.cta = v); stBind("#stBadge", v => st.design.badg
 stBind("#stEmoji", v => st.design.emoji = v); stBind("#stHandle", v => st.design.handle = v.replace(/^@/, ""));
 stBind("#stBg", v => { st.design.palette.bg = v; st.design.palette.text = undefined; }); stBind("#stBg2", v => st.design.palette.bg2 = v);
 stBind("#stAcc", v => { st.design.palette.accent = v; });
-$("#stFmt").onchange = e => { st.fmt = e.target.value; stDraw(true); };
+$("#stFmt").onchange = e => { st.fmt = e.target.value; stTplChips(); stDraw(true); };
+stBind("#stInfo", v => st.design.info = v.split("\n").map(x => x.trim()).filter(Boolean).slice(0, 6));
+$("#stSaveAll").onclick = stSaveAll;
+$("#stVideoBtn").onclick = () => { const q = $("#stForm").q.value.trim(); api.studio_video(q || (st.design && st.design.headline) || ""); $("#stForm").q.value = ""; };
+$("#stReplyBtn").onclick = () => { const q = $("#stComment").value.trim(); if (!q) return toast("Önce gelen yorumu yapıştır."); api.studio_reply(q); };
+$("#stVidCopy").onclick = () => st.video && stCopyText(NovaStudio.videoText(st.video));
+$("#stVidSrt").onclick = async () => { if (!st.video) return; const r = await api.save_text(st.video.title, NovaStudio.srt(st.video), "srt"); toast("✓ Altyazı kaydedildi: " + (r && r.path || "")); };
+$("#stVidTxt").onclick = async () => { if (!st.video) return; const r = await api.save_text(st.video.title, NovaStudio.videoText(st.video), "txt"); toast("✓ Kaydedildi: " + (r && r.path || "")); };
 $("#stPhoto").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   const img = new Image(); img.onload = () => { st.photo = img; stDraw(false); }; img.src = URL.createObjectURL(f);
@@ -1309,7 +1348,8 @@ function demoApi() {
     send_text: async t => { addMsg("user", t); setState("thinking"); setTimeout(() => { addMsg("nova", "Bu bir önizleme. Gerçek uygulamada yanıtı Gemini ya da ChatGPT verir."); setState("listening"); }, 1200); },
     speech_done: async () => {}, stop_speaking: async () => {}, cancel_timer: async () => {},
     daily_bulletin: async () => {}, model3d: async () => {}, studio_design: async () => {}, studio_plan: async () => {}, studio_sync: async () => {},
-    save_image: async () => ({ ok: true, path: "Resimler\\NOVA Tasarımlar" }), save_model: async (n, b, e) => ({ ok: true, path: n + "." + e }),
+    save_image: async () => ({ ok: true, path: "Resimler\\NOVA Tasarımlar" }), save_images: async (n, it) => ({ ok: true, folder: "Resimler\\NOVA Tasarımlar" }),
+    save_text: async (n) => ({ ok: true, path: n }), studio_video: async () => {}, studio_reply: async () => {}, save_model: async (n, b, e) => ({ ok: true, path: n + "." + e }),
     contacts: async () => [], apps: async () => ({ whatsapp: true }), phone_info: async () => ({ enabled: false }), hide: async () => {}, msg_send: async () => ({ ok: true, text: "Demo" }), msg_confirm: async () => true, share: async () => true,
     toggle_mic: async () => (mic = !mic), set_awake: async a => setState(a ? "listening" : "sleeping"),
     save_settings: async v => ({ settings: Object.assign(settings, v), ready: true }),

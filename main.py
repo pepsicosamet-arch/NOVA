@@ -261,6 +261,10 @@ class Nova:
                     self.make_design(text[0], fmt=text[1], edit=text[2])
                 elif source == "studio_plan":
                     self.make_plan(text)
+                elif source == "studio_video":
+                    self.make_video(text)
+                elif source == "studio_reply":
+                    self.make_replies(text)
                 elif source == "model3d":
                     self.make_model(text, what=text)
                 elif source == "model3d_edit":
@@ -369,8 +373,15 @@ class Nova:
             if st and st[0] == "save":
                 self.emit("studio", action="save")
                 return self.say("Tasarımı kaydediyorum.")
+            if st and st[0] == "saveall":
+                self.emit("studio", action="saveall")
+                return self.say("Tasarımı bütün formatlarda kaydediyorum.")
             if st and st[0] == "plan":
                 return self.make_plan(st[1])
+            if st and st[0] == "video":
+                return self.make_video(st[1])
+            if st and st[0] == "reply":
+                return self.make_replies(st[1])
             if st and (st[0] == "design" or self.design):
                 return self.make_design(st[1], fmt=st[2], edit=st[0] == "edit")
             m3 = model3d.command(n)
@@ -758,8 +769,56 @@ class Nova:
         self.emit("studio", action="show", design=design, fmt=fmt, handle=self._handle(), prompt=topic)
         if edit:
             return self.say("Tasarımı güncelledim.")
+        if fmt == "logo":
+            return self.say("Logo hazır. Dört farklı stil arasında geçiş yapabilir, renkleri değiştirebilirsin. "
+                            "Kaydederken şeffaf arka planlı hâli de kaydedilir.")
+        if fmt == "card":
+            return self.say("Kartvizit hazır. İletişim bilgilerini yan taraftan düzenleyebilir, baskı için kaydedebilirsin.")
         return self.say("Tasarım hazır. Açıklama metni ve etiketler de yanında. Şablonu, renkleri ve yazıları "
-                        "değiştirebilir, 'tasarımı kaydet' diyerek görsel olarak alabilirsin.")
+                        "değiştirebilir, 'tasarımı kaydet' diyerek görsel olarak alabilirsin. 'Tüm formatlarda kaydet' "
+                        "dersen gönderi, hikâye ve YouTube boyutlarının hepsini birden kaydederim.")
+
+    def _studio_json(self, prompt, system, check, label):
+        """Stüdyo için yapay zekâdan JSON al; bozuk gelirse bir kez daha dene. Başarısızsa None."""
+        if not self.brain.ready():
+            self.say("Bunun için önce Ayarlar'dan bir yapay zekâ bağlaman gerekiyor.")
+            return None
+        self.emit("studio", action="busy", prompt=label, fmt=None)
+        self.set_state("thinking", "Hazırlıyorum")
+        for _ in range(2):
+            try:
+                return check(studio.parse_json(self.brain.generate(
+                    prompt, system=system, json=True, max_tokens=3000, temperature=0.8)))
+            except BrainError as e:
+                self.emit("studio", action="error")
+                self.say(str(e))
+                return None
+            except Exception as e:
+                log.warning("Stüdyo yanıtı çözülemedi: %s", e)
+        self.emit("studio", action="error")
+        self.say("Hazırlayamadım, bir daha dener misin?")
+        return None
+
+    def make_video(self, topic):
+        """Reels / TikTok / Shorts için çekim senaryosu, ekran yazıları ve altyazı."""
+        v = self._studio_json(studio.prompt_video(topic), studio.VIDEO_SYSTEM, studio.check_video, "Video senaryosu")
+        if not v:
+            return
+        self.emit("studio", action="video", video=v, topic=topic)
+        n = len(v.get("scenes") or [])
+        hook = str(v.get("hook") or "").strip().rstrip(".")
+        return self.say(f"{n} sahnelik video senaryon hazır." + (f" Açılış cümlen: {hook}." if hook else "") +
+                        " Altyazı dosyasını da stüdyodan kaydedebilirsin.")
+
+    def make_replies(self, comment):
+        """Gelen bir yoruma üç farklı tonda cevap önerisi."""
+        r = self._studio_json(studio.prompt_reply(comment), studio.REPLY_SYSTEM, studio.check_replies, "Yorum cevabı")
+        if not r:
+            return
+        self.emit("studio", action="replies", replies=r, comment=comment)
+        first = next((x for x in r["replies"] if x.get("text")), {})
+        n = len([x for x in r["replies"] if isinstance(x, dict) and x.get("text")])
+        return self.say(f"{n} cevap önerim var. İlki: {first.get('text', '')}")
 
     def make_plan(self, topic):
         if not self.brain.ready():
@@ -1174,6 +1233,56 @@ class Api:
         if prompt:
             self._n.jobs.put(("studio", (prompt, fmt, bool(edit and self._n.design))))
         return True
+
+    def studio_video(self, topic=""):
+        self._n.jobs.put(("studio_video", (topic or "").strip()))
+        return True
+
+    def studio_reply(self, comment=""):
+        comment = (comment or "").strip()
+        if comment:
+            self._n.jobs.put(("studio_reply", comment))
+        return True
+
+    def save_text(self, name, text, ext="srt"):
+        """Altyazı (.srt) ya da senaryo (.txt) dosyasını Belgeler\\NOVA klasörüne kaydet."""
+        import datetime as _dt
+        from pathlib import Path
+        ext = ext if ext in ("srt", "txt") else "txt"
+        safe = re.sub(r"[^\w\- ]+", "", name or "nova", flags=re.U).strip()[:40] or "nova"
+        folder = Path.home() / "Documents" / "NOVA"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{safe}_{_dt.datetime.now():%Y%m%d_%H%M%S}.{ext}"
+        path.write_text(text or "", encoding="utf-8-sig" if ext == "srt" else "utf-8")
+        try:
+            if sys.platform.startswith("win"):
+                import subprocess
+                subprocess.Popen(["explorer", "/select,", str(path)])
+        except Exception:
+            pass
+        return {"ok": True, "path": str(path)}
+
+    def save_images(self, name, items):
+        """Birden fazla görseli (tüm formatlar) tek seferde kaydet; klasörü bir kez aç."""
+        import datetime as _dt
+        from pathlib import Path
+        safe = re.sub(r"[^\w\- ]+", "", name or "tasarim", flags=re.U).strip()[:40] or "tasarim"
+        folder = Path.home() / "Pictures" / "NOVA Tasarımlar"
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = f"{_dt.datetime.now():%Y%m%d_%H%M%S}"
+        paths = []
+        for it in items or []:
+            tag = re.sub(r"[^\w\-]+", "", str(it.get("tag") or "")) or str(len(paths) + 1)
+            path = folder / f"{safe}_{tag}_{stamp}.png"
+            path.write_bytes(base64.b64decode(it.get("b64") or ""))
+            paths.append(str(path))
+        try:
+            if paths and sys.platform.startswith("win"):
+                import subprocess
+                subprocess.Popen(["explorer", "/select,", paths[0]])
+        except Exception:
+            pass
+        return {"ok": True, "paths": paths, "folder": str(folder)}
 
     def studio_plan(self, topic=""):
         self._n.jobs.put(("studio_plan", (topic or "").strip()))
