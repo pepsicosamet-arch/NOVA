@@ -32,7 +32,7 @@ from novaapp import server as ui  # noqa: E402
 from novaapp import updater, widgets  # noqa: E402
 from novaapp import chips  # noqa: E402
 from novaapp import memory  # noqa: E402
-from novaapp import bulletin, model3d, studio  # noqa: E402
+from novaapp import bulletin, model3d, studio, hologram  # noqa: E402
 from novaapp import social  # noqa: E402
 from novaapp import extras, tv  # noqa: E402
 from novaapp import smarthome  # noqa: E402
@@ -368,6 +368,20 @@ class Nova:
             if re.search(r"^(3 ?d )?model(i|imi)? kapat|^3 ?d (ekranını )?kapat", n):
                 self.emit("model3d", action="close")
                 return self.say("Kapattım.")
+            # --- hologram ---
+            ho = hologram.command(n)
+            if ho:
+                ev, msg = ho
+                if ev["action"] == "ui":
+                    self.settings.update({"holo_ui": ev["on"]})
+                if ev.get("content") == "model":
+                    if self.model_spec:
+                        ev["spec"] = self.model_spec
+                    else:
+                        ev["content"] = "core"
+                        msg = "Önce bir 3D model oluşturmalısın, örneğin '3D araba modeli yap' de. Şimdilik NOVA'yı gösteriyorum."
+                self.emit("holo", **ev)
+                return self.say(msg)
             # --- sosyal medya stüdyosu ---
             st = studio.command(n)
             if st and st[0] == "save":

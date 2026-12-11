@@ -104,6 +104,15 @@
       <p class="note">Sesle de olur: "kamerada ne görüyorsun", "kameradaki yazıyı oku", "fotoğraf çek". Fotoğraflar Resimler/NOVA klasörüne kaydedilir.</p>
     </div>
 
+    <!-- HOLOGRAM -->
+    <div class="view" data-view="holo">
+      <div class="st-tabs" id="holoMode"><button data-mode="single" class="on">Tek görünüm</button><button data-mode="pyramid">Piramit (4 yön)</button></div>
+      <div class="st-tabs" id="holoContent"><button data-c="core" class="on">NOVA</button><button data-c="model">3D model</button><button data-c="clock">Saat</button></div>
+      <div class="holo-box" id="holo"></div>
+      <div class="st-row holo-actions"><button class="st-btn primary" id="holoFull">⛶ Tam ekran</button><button class="st-btn" id="holoMirror">⇋ Ayna</button><label class="st-btn holo-color">● Renk<input type="color" id="holoColor" value="#36d6ff"></label></div>
+      <p class="note">Piramit hologramı: Telefonu düz koy, şeffaf piramidi (CD kutusu ya da asetattan yapılabilir) dar ucu aşağıda olacak şekilde ekranın tam ortasına yerleştir, odayı karart ve ekran parlaklığını sonuna aç. Tam ekrandan çıkmak için ekrana dokun.</p>
+    </div>
+
     <!-- SOSYAL MEDYA STÜDYOSU -->
     <div class="view" data-view="studio">
       <form class="m3d-form" id="stForm" autocomplete="off"><input name="q" placeholder="Ne paylaşacaksın? (ör. yeni hasat zeytinyağı)"><button class="primary">Tasarla</button></form>
@@ -204,6 +213,7 @@
 <div class="sheet" id="moreSheet" hidden>
   <div class="sheet-in">
     <button data-go="chips">✦<span>Çipler</span></button>
+    <button data-go="holo">🔺<span>Hologram</span></button>
     <button data-go="studio">🎨<span>Stüdyo</span></button>
     <button data-go="camera">📷<span>Kamera</span></button>
     <button data-go="model">⬡<span>3D Model</span></button>
@@ -220,5 +230,6 @@
 <script src="studio.js"></script>
 <script src="app.js"></script>
 <script type="module" src="nova3d.js"></script>
+<script type="module" src="hologram.js"></script>
 </body>
 </html>

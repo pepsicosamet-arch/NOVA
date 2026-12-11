@@ -594,6 +594,14 @@ public class MainActivity extends Activity {
             }
         }
 
+        /* Hologram tam ekranda ekran kararmasın */
+        @JavascriptInterface public void keepScreenOn(boolean on) {
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
         @JavascriptInterface public void toast(String t) { ui.post(() -> Toast.makeText(MainActivity.this, t, Toast.LENGTH_SHORT).show()); }
 
         @JavascriptInterface public void keepAwake(boolean on) {

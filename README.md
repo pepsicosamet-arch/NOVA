@@ -70,6 +70,12 @@ Kurduktan sonra NOVA yeni sürümleri kendisi bulur. Üst çubukta **"Yeni sür�
 - Harita artık ortada büyük bir ekran olarak açılıyor. Koyu, sokak ve uydu görünümü var.
 - "Konumum" düğmesi, araçla ya da yürüyerek yol tarifi ve WhatsApp'ta paylaşma da eklendi.
 
+**Hologram**
+- "Hologramı aç": NOVA çekirdeği, 3D modelin ya da saat hologram görünümünde (tarama çizgileri, parıltı, ışık halkaları); NOVA konuşurken, dinlerken ve düşünürken renk ve hareket değişir
+- "Piramit hologram modu": 4 yönlü görüntü. Telefonu ya da ekranı düz koy, şeffaf piramidi (CD kutusu ya da asetattan yapılabilir) dar ucu aşağıda ortaya yerleştir, odayı karart: görüntü havada süzülür
+- "Modeli hologram olarak göster", "Saati hologram olarak göster", "Hologramı aynala", tam ekran, renk seçimi
+- "Hologram arayüzünü aç" / "JARVIS modu": tüm arayüze tarama çizgileri ve parıltı (Ayarlar'dan da açılır)
+
 **Sosyal medya stüdyosu**
 - "Instagram için zeytinyağı paylaşımı tasarla", "Kampanya için hikâye hazırla", "YouTube kapağı yap: …": yapay zekâ görseli, paylaşım metnini ve etiketleri hazırlar
 - 6 şablon (renk geçişli, güçlü başlık, sade, ikiye bölünmüş, alıntı, kampanya) · 4 format (gönderi 1:1, dikey 4:5, hikâye 9:16, YouTube 16:9)

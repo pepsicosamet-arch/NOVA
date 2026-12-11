@@ -519,3 +519,36 @@ body.st-busy #stMsg{color:var(--ink);border-color:var(--acc);animation:m3dPulse 
 .st-reply{border:1px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:13.5px;cursor:pointer}
 .st-reply:hover{border-color:var(--acc)}
 .st-reply small{display:block;color:var(--acc);font-weight:600;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;margin-bottom:3px}
+
+/* ---------- hologram ---------- */
+.holoview{position:absolute;inset:8px 0 0;z-index:4;display:flex;flex-direction:column;gap:10px;opacity:0;pointer-events:none;transform:translateY(10px);transition:opacity .3s,transform .3s}
+body.holo-on .holoview{opacity:1;pointer-events:auto;transform:none}
+body.holo-on #core,body.holo-on .core-label{opacity:0}
+#holo{position:relative;flex:1;min-height:0;border-radius:16px;overflow:hidden;background:#000;border:1px solid var(--line2)}
+#holo canvas{display:block;width:100%;height:100%;touch-action:none}
+.holo-bar{flex-wrap:wrap;gap:8px}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:11px;overflow:hidden}
+.seg button{border:0;background:none;color:var(--muted);padding:8px 12px;font:inherit;font-size:13px;cursor:pointer}
+.seg button.on{background:var(--acc);color:#04050b;font-weight:600}
+.holo-color{position:relative;cursor:pointer}.holo-color input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.holo-tip{position:absolute;left:12px;right:12px;bottom:12px;margin:0;text-align:center;font-size:12.5px;color:#7fdcff;opacity:.75;pointer-events:none}
+.holoview:fullscreen{inset:0;padding:0;background:#000}
+.holoview:fullscreen .holo-bar{position:absolute;top:10px;left:10px;right:10px;z-index:2;opacity:0;transition:opacity .3s}
+.holoview:fullscreen:hover .holo-bar{opacity:1}
+.holoview:fullscreen #holo{border:0;border-radius:0}
+.holoview:fullscreen .holo-tip{display:none}
+
+/* ---------- hologram arayüz teması (JARVIS tarzı) ---------- */
+body.holo-ui{--acc:#36d6ff}
+body.holo-ui::after{content:"";position:fixed;inset:0;z-index:50;pointer-events:none;
+  background:repeating-linear-gradient(to bottom,rgba(54,214,255,.06) 0 1px,transparent 1px 3px);mix-blend-mode:screen;animation:holoScan 8s linear infinite}
+@keyframes holoScan{to{background-position:0 300px}}
+body.holo-ui .menubar,body.holo-ui .st-group,body.holo-ui .panel,body.holo-ui .card,body.holo-ui #transcript,body.holo-ui .mv-head{
+  box-shadow:0 0 0 1px rgba(54,214,255,.28),0 0 24px -6px rgba(54,214,255,.45),inset 0 0 30px -18px rgba(54,214,255,.6)}
+body.holo-ui h1,body.holo-ui h2,body.holo-ui h3,body.holo-ui .brand,body.holo-ui #clock{text-shadow:0 0 12px rgba(54,214,255,.7)}
+body.holo-ui #core{filter:drop-shadow(0 0 30px rgba(54,214,255,.55)) hue-rotate(0deg)}
+body.holo-ui .core-label{letter-spacing:.3em;text-transform:uppercase;color:#7fe6ff}
+body.holo-ui::before{content:"";position:fixed;left:50%;top:50%;width:min(80vh,80vw);height:min(80vh,80vw);transform:translate(-50%,-50%);z-index:0;pointer-events:none;
+  border-radius:50%;border:1px dashed rgba(54,214,255,.18);box-shadow:0 0 0 40px rgba(54,214,255,.03),0 0 0 41px rgba(54,214,255,.12);animation:holoSpin 60s linear infinite}
+@keyframes holoSpin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){body.holo-ui::after,body.holo-ui::before{animation:none}}

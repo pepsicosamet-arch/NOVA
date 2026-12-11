@@ -13,7 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const DEF = { gemini_key: "", gemini_model: "gemini-2.5-flash", user_name: "", city: "İstanbul", chip: "nova",
   handsfree: true, show_caption: false, keep_awake: false, pc_first: true, pc_base: "", pc_token: "",
   tuya_key: "", tuya_secret: "", tuya_region: "eu", tuya_device: "",
-  provider: "gemini", openai_key: "", openai_model: "gpt-4o-mini", custom_url: "", custom_key: "", custom_model: "", memories: [] };
+  holo_ui: false, provider: "gemini", openai_key: "", openai_model: "gpt-4o-mini", custom_url: "", custom_key: "", custom_model: "", memories: [] };
 const S = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem("nova") || "{}"); } catch (e) {} return Object.assign({}, DEF, o); })();
 if (!S.v2) { S.handsfree = true; S.v2 = true; try { localStorage.setItem("nova", JSON.stringify(S)); } catch (e) {} }
 function save(patch) { Object.assign(S, patch || {}); try { localStorage.setItem("nova", JSON.stringify(S)); } catch (e) {} }
@@ -63,6 +63,7 @@ window.__native = (type, data) => {
   }
 };
 window.__back = () => {
+  if (document.body.classList.contains("holo-full")) { holoFull(false); return true; }
   if (!$("#moreSheet").hidden) { $("#moreSheet").hidden = true; return true; }
   if (scanning) { stopScan(); return true; }
   if (view !== "home") { go("home"); return true; }
@@ -106,6 +107,7 @@ let state = "idle", micLevel = 0, view = "home";
 const STATE_TXT = { idle: "Dokun ve konuş", listening: "Dinliyorum", hearing: "Duyuyorum", thinking: "Düşünüyorum", speaking: "Konuşuyorum", sleeping: "Uykuda" };
 function setState(s) {
   state = s; document.body.classList.toggle("listening", s === "listening" || s === "hearing");
+  if (window.holo) window.holo.setState(s === "hearing" ? "listening" : s);
   $("#stateText").textContent = STATE_TXT[s] || s;
 }
 function caption(t) { $("#caption").textContent = S.show_caption ? t : ""; }
@@ -545,6 +547,53 @@ async function m3dSubmit(edit) {
   const r = await m3dMake(q, edit); speak(r);
 }
 
+/* ---------- hologram ---------- */
+window.holo = null;
+let holoClockT = 0;
+const holoReady = () => new Promise(r => window.NovaHolo ? r() : addEventListener("novaholo-ready", r, { once: true }));
+function holoInfo() {
+  const d = new Date();
+  window.holo && window.holo.setInfo([d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }), d.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" }), S.city || ""]);
+}
+function holoSeg(id, attr, val) { $$(`#${id} button`).forEach(b => b.classList.toggle("on", b.dataset[attr] === val)); }
+function holoFull(on) {
+  document.body.classList.toggle("holo-full", !!on);
+  try { if (N && N.keepScreenOn) N.keepScreenOn(!!on); } catch (e) {}
+  setTimeout(() => window.holo && window.holo.resize(), 120);
+}
+async function holoOpen(opts = {}) {
+  if (view !== "holo") go("holo");
+  await holoReady();
+  if (!window.holo) {
+    try { window.holo = NovaHolo.createHologram($("#holo")); window.holo.setState(state); }
+    catch (e) { toast("Bu telefonda 3D görüntüleme (WebGL) açılamadı."); return false; }
+  }
+  if (opts.mode) { window.holo.setMode(opts.mode); holoSeg("holoMode", "mode", window.holo.mode); }
+  if (opts.content) { if (window.holo.setContent(opts.content, m3dSpec)) holoSeg("holoContent", "c", window.holo.content); }
+  holoInfo(); clearInterval(holoClockT); holoClockT = setInterval(holoInfo, 15000);
+  if (opts.full) holoFull(true);
+  setTimeout(() => window.holo && window.holo.resize(), 200);
+  return true;
+}
+function holoCommand(n) {
+  n = n.replace(/\s+/g, " ").trim();
+  if (!/hologram|jarvis|hud|piramit/.test(n)) return undefined;
+  if (/hologram (arayüz|tema|görünüm)\p{L}* (kapat|kaldır)|(jarvis|hud) (modu|tema)\p{L}* (kapat|kaldır)|normal (arayüz|tema)\p{L}* (dön|geç|aç)/u.test(n)) { save({ holo_ui: false }); document.body.classList.remove("holo-ui"); return "Normal arayüze döndüm."; }
+  if (/hologram (arayüz|tema|görünüm)\p{L}* (aç|aktif|başlat|geç|yap)|(jarvis|hud) (modu|tema)\p{L}*( (aç|aktif|başlat)\p{L}*)?$/u.test(n)) { save({ holo_ui: true }); document.body.classList.add("holo-ui"); return "Hologram arayüzü açık."; }
+  if (/hologram\p{L}* (kapat|gizle|kaldır)|hologramdan çık/u.test(n)) { holoFull(false); go("home"); return "Hologramı kapattım."; }
+  if (/hologram\p{L}* .*(ayna|ters çevir)|(ayna|aynala)\p{L}* .*hologram/u.test(n)) { holoOpen().then(ok => ok && $("#holoMirror").classList.toggle("on", window.holo.setMirror(!window.holo.mirror))); return "Görüntüyü aynaladım."; }
+  const pyr = /piramit|4 yönlü|dört yönlü/.test(n);
+  let content = /(model\p{L}*|3 ?d\p{L}*) .*hologram|hologram\p{L}* .*(model|3 ?d)/u.test(n) ? "model" : /saat\p{L}* .*hologram|hologram\p{L}* .*saat/u.test(n) ? "clock" : null;
+  if (!(pyr || content || /hologram\p{L}* (aç|başlat|göster|modu|moduna|ekranı)|^(nova )?hologram$|hologram (olarak )?göster/u.test(n))) return undefined;
+  let msg = "Hologram açık.";
+  if (content === "model" && !m3dSpec) { content = "core"; msg = "Önce bir 3D model oluşturmalısın, örneğin '3D araba modeli yap' de. Şimdilik NOVA'yı gösteriyorum."; }
+  else if (pyr) msg = "Piramit hologram modu açık. Piramidi ekranın tam ortasına koy, odayı karart. Çıkmak için ekrana dokun.";
+  else if (content === "model") msg = "Modeli hologram olarak gösteriyorum.";
+  else if (content === "clock") msg = "Saati hologram olarak gösteriyorum.";
+  holoOpen({ mode: pyr ? "pyramid" : null, content, full: pyr });
+  return msg;
+}
+
 /* ---------- sosyal medya stüdyosu ---------- */
 const PLAN_SYS = "Sen NOVA'nın sosyal medya stratejistisin. Verilen konu ya da marka için 7 günlük, uygulanabilir bir içerik planı hazırlarsın. YALNIZCA geçerli JSON döndür.\n" +
   'Biçim: {"title": "plan başlığı", "days": [{"day": "Pazartesi", "format": "post | story | reels | youtube", "idea": "paylaşım fikri, 1-2 cümle", "headline": "görsel başlığı önerisi (en fazla 7 kelime)", "time": "önerilen saat, ör. 19:30"}]}\n' +
@@ -712,6 +761,10 @@ async function command(raw) {
     const q = /(yazı|metin|etiket|tabela)/.test(n) ? (/çevir/.test(n) ? CAM_Q.translate : CAM_Q.read) : raw;
     return camAsk(q);
   }
+
+  // hologram
+  const ho = holoCommand(n);
+  if (ho) return ho;
 
   // sosyal medya stüdyosu
   if (/^(tasarımı|görseli|paylaşımı|logoyu|kartviziti) (kaydet|indir)/.test(n)) { stSave(); return "Tasarımı kaydediyorum."; }
@@ -1229,7 +1282,7 @@ function go(v) {
   if (scanning && v !== "pc") stopScan();
   view = v; document.body.dataset.view = v;
   if (v === "home") keepListening(400);
-  $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.go === v || (b.dataset.go === "more" && ["chips", "tv", "settings", "about", "camera", "model", "studio"].includes(v))));
+  $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.go === v || (b.dataset.go === "more" && ["chips", "tv", "settings", "about", "camera", "model", "studio", "holo"].includes(v))));
   $("#panels").scrollTop = 0;
   if (v === "news") loadNews(newsCat).then(i => renderNews(i, $("#newsList")));
   if (v === "pc") pcPing();
@@ -1237,11 +1290,20 @@ function go(v) {
   if (v !== "camera" && camStream) camStop();
   if (v === "model") setTimeout(() => v3d && v3d.resize(), 200);
   if (v === "studio") stInit();
+  if (v === "holo") holoOpen();
+  if (v !== "holo") holoFull(false);
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go); const u = e.target.closest("[data-url]"); if (u) openUrl(u.dataset.url); });
 $("#moreSheet").onclick = e => { if (e.target.id === "moreSheet") $("#moreSheet").hidden = true; };
 $("#brandBtn").onclick = () => go("chips");
 $("#m3dForm").onsubmit = e => { e.preventDefault(); m3dSubmit(false); };
+$$("#holoMode button").forEach(b => b.onclick = () => { if (!window.holo) return; window.holo.setMode(b.dataset.mode); holoSeg("holoMode", "mode", window.holo.mode); });
+$$("#holoContent button").forEach(b => b.onclick = () => { if (!window.holo) return; if (!window.holo.setContent(b.dataset.c, m3dSpec)) return toast("Önce 3D Model ekranından bir model oluştur."); holoSeg("holoContent", "c", window.holo.content); holoInfo(); });
+$("#holoFull").onclick = () => holoFull(true);
+$("#holo").addEventListener("click", () => { if (document.body.classList.contains("holo-full")) holoFull(false); });
+$("#holoMirror").onclick = () => window.holo && $("#holoMirror").classList.toggle("on", window.holo.setMirror(!window.holo.mirror));
+$("#holoColor").oninput = e => window.holo && window.holo.setColor(e.target.value);
+if (S.holo_ui) document.body.classList.add("holo-ui");
 $("#stForm").onsubmit = async e => { e.preventDefault(); const q = e.target.q.value.trim(); if (!q) return toast("Ne paylaşacaksın?"); e.target.q.value = ""; e.target.q.blur(); speak(await stMake(q, st.fmt, false)); };
 $("#stEdit").onclick = async () => { const q = $("#stForm").q.value.trim(); if (!q) return toast("Yukarıya ne değişsin yaz: ör. daha koyu renkler"); if (!st.design) return toast("Önce bir tasarım oluştur."); $("#stForm").q.value = ""; speak(await stMake(q, null, true)); };
 $("#stPlanBtn").onclick = async () => { const q = $("#stForm").q.value.trim(); $("#stForm").q.value = ""; speak(await stPlanMake(q)); };

@@ -22,6 +22,7 @@ DEFAULTS = {
     "memories": "",                    # kullanıcının "hatırla" dediği bilgiler (satır satır)
     "bulletin_time": "",               # "08:00" → her gün o saatte haber bülteni
     "brand_handle": "",                # sosyal medya tasarımlarının köşesinde görünen hesap adı
+    "holo_ui": False,                  # JARVIS tarzı hologram arayüz teması
     "web_search": True,                # Gemini: Google Arama ile güncel bilgi
     "voice": "tr-TR-AhmetNeural",
     "rate": 0,                         # yüzde, -40..+40

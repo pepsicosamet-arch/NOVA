@@ -55,6 +55,7 @@ tickClock(); setInterval(tickClock, 5000);
 function setState(s, label) {
   state = s;
   document.body.dataset.state = s;
+  if (holo) holo.setState(s);
   const [chip, core] = LABELS[s] || LABELS.idle;
   $("#statusText").textContent = chip;
   $("#coreLabel").textContent = label || core;
@@ -223,6 +224,7 @@ window.novaEvent = ev => {
     case "news_show": showBulletin(ev); break;
     case "model3d": model3dEvent(ev); break;
     case "studio": studioEvent(ev); break;
+    case "holo": holoEvent(ev); break;
     case "news_focus": bulletinFocus(ev.index); break;
     case "update_progress": $("#updProg").textContent = "%" + ev.value; break;
   }
@@ -347,7 +349,7 @@ $("#newsShow").onclick = async () => {
 let bl = { items: [], i: 0, cat: "gundem", reading: false, timer: null };
 const BL_STEP = 9000;
 function showBulletin(ev) {
-  closeMap(); closeModel(); closeStudio();
+  closeMap(); closeModel(); closeStudio(); closeHolo();
   bl.items = ev.items || []; bl.cat = ev.category || "gundem"; bl.i = 0; bl.reading = false;
   if (!bl.items.length) return;
   $("#blName").textContent = ev.name || "Gündem";
@@ -414,6 +416,8 @@ $$("#blCats button").forEach(b => b.onclick = () => { bl.reading = false; openBr
 /* ---------- üst menü ---------- */
 $$("#menubar [data-menu]").forEach(b => b.onclick = () => {
   const m = b.dataset.menu;
+  if (m === "holo") { closeModel(); closeStudio(); document.body.classList.contains("holo-on") ? closeHolo() : openHolo(); return; }
+  closeHolo();
   if (m === "model3d") { closeStudio(); document.body.classList.contains("model-on") ? closeModel() : openModel(); return; }
   if (m === "studio") { closeModel(); document.body.classList.contains("studio-on") ? closeStudio() : openStudio(); return; }
   closeModel(); closeStudio();
@@ -430,7 +434,7 @@ let v3d = null, m3dSpec = null;
 const v3dReady = () => new Promise(r => window.Nova3D ? r() : addEventListener("nova3d-ready", r, { once: true }));
 function m3dMsg(t, busy) { const el = $("#m3dMsg"); el.hidden = !t; if (t) el.textContent = t; document.body.classList.toggle("m3d-busy", !!busy); }
 async function openModel() {
-  closeMap(); closeBulletin(); closeStudio();
+  closeMap(); closeBulletin(); closeStudio(); closeHolo();
   document.body.classList.add("model-on");
   $$("#menubar [data-menu]").forEach(b => b.classList.toggle("on", b.dataset.menu === "model3d"));
   await v3dReady();
@@ -476,7 +480,7 @@ $("#m3dStl").onclick = () => saveModel("stl");
 const st = { design: null, fmt: "post", photo: null, plan: null, video: null };
 function stMsg(t, busy) { const el = $("#stMsg"); el.hidden = !t; if (t) el.textContent = t; document.body.classList.toggle("st-busy", !!busy); }
 function openStudio() {
-  closeMap(); closeBulletin(); closeModel();
+  closeMap(); closeBulletin(); closeModel(); closeHolo();
   document.body.classList.add("studio-on");
   $$("#menubar [data-menu]").forEach(b => b.classList.toggle("on", b.dataset.menu === "studio"));
   stTplChips();
@@ -588,6 +592,57 @@ $("#stForm").onsubmit = e => { e.preventDefault(); const q = e.target.q.value.tr
 $("#stEdit").onclick = () => { const q = $("#stForm").q.value.trim(); if (!q) return toast("Ne değişsin? Örneğin: daha koyu renkler, başlığı kısalt"); if (!st.design) return toast("Önce bir tasarım oluştur."); api.studio_design(q, st.fmt, true); $("#stForm").q.value = ""; };
 $("#stPlanBtn").onclick = () => { const q = $("#stForm").q.value.trim(); api.studio_plan(q); $("#stForm").q.value = ""; };
 $("#stClose").onclick = closeStudio;
+
+/* ---------- hologram ---------- */
+var holo = null;
+let holoClockT = 0;
+const holoReady = () => new Promise(r => window.NovaHolo ? r() : addEventListener("novaholo-ready", r, { once: true }));
+function holoInfo() {
+  const d = new Date(), w = ($("#wxCity") && $("#wxCity").textContent.replace("—", "").trim()) || "";
+  const temp = [($("#wxTemp") && $("#wxTemp").textContent.replace("--°", "").trim()) || "", ($("#wxDesc") && !/Yükleniyor/.test($("#wxDesc").textContent) && $("#wxDesc").textContent.trim()) || ""].filter(Boolean).join(" · ");
+  holo && holo.setInfo([d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }), d.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" }), [w, temp].filter(Boolean).join(" ")]);
+}
+function holoSeg(id, attr, val) { $$(`#${id} button`).forEach(b => b.classList.toggle("on", b.dataset[attr] === val)); }
+async function openHolo(opts = {}) {
+  closeMap(); closeBulletin(); closeModel(); closeStudio();
+  document.body.classList.add("holo-on");
+  $$("#menubar [data-menu]").forEach(b => b.classList.toggle("on", b.dataset.menu === "holo"));
+  await holoReady();
+  if (!holo) {
+    try { holo = NovaHolo.createHologram($("#holo")); holo.setState(state); }
+    catch (e) { console.error(e); $("#holoTip").textContent = "Bu bilgisayarda 3D görüntüleme (WebGL) açılamadı."; return; }
+  }
+  if (opts.mode) { holo.setMode(opts.mode); holoSeg("holoMode", "mode", holo.mode); }
+  if (opts.content) {
+    const ok = holo.setContent(opts.content, opts.spec || (typeof m3dSpec !== "undefined" ? m3dSpec : null));
+    if (!ok) toast("Önce bir 3D model oluştur (3D sekmesi)."); else holoSeg("holoContent", "c", holo.content);
+  }
+  holoInfo(); clearInterval(holoClockT); holoClockT = setInterval(holoInfo, 15000);
+  setTimeout(() => holo && holo.resize(), 320);
+}
+function closeHolo() {
+  if (!document.body.classList.contains("holo-on")) return;
+  document.body.classList.remove("holo-on"); clearInterval(holoClockT);
+  if (document.fullscreenElement === $("#holoview")) document.exitFullscreen().catch(() => {});
+  $$('#menubar [data-menu="holo"]').forEach(b => b.classList.remove("on"));
+}
+function holoUI(on) { document.body.classList.toggle("holo-ui", !!on); }
+async function holoEvent(ev) {
+  if (ev.action === "close") return closeHolo();
+  if (ev.action === "ui") { holoUI(ev.on); if (info && info.settings) info.settings.holo_ui = !!ev.on; return; }
+  if (ev.action === "mirror") { await openHolo(); $("#holoMirror").classList.toggle("on", holo.setMirror(!holo.mirror)); return; }
+  await openHolo({ mode: ev.mode, content: ev.content, spec: ev.spec });
+}
+$$("#holoMode button").forEach(b => b.onclick = () => { if (!holo) return; holo.setMode(b.dataset.mode); holoSeg("holoMode", "mode", holo.mode); });
+$$("#holoContent button").forEach(b => b.onclick = () => {
+  if (!holo) return;
+  if (!holo.setContent(b.dataset.c, typeof m3dSpec !== "undefined" ? m3dSpec : null)) return toast("Önce 3D sekmesinden bir model oluştur.");
+  holoSeg("holoContent", "c", holo.content); holoInfo();
+});
+$("#holoColor").oninput = e => holo && holo.setColor(e.target.value);
+$("#holoMirror").onclick = () => holo && $("#holoMirror").classList.toggle("on", holo.setMirror(!holo.mirror));
+$("#holoFull").onclick = () => { const v = $("#holoview"); (document.fullscreenElement ? document.exitFullscreen() : v.requestFullscreen()).catch(() => {}); setTimeout(() => holo && holo.resize(), 300); };
+$("#holoClose").onclick = closeHolo;
 
 /* ---------- mesajlaşma ---------- */
 function showMsgPreview(ev) {
@@ -803,7 +858,7 @@ function setLayer(name) {
 }
 $$("#mapLayers button").forEach(b => b.onclick = () => setLayer(b.dataset.layer));
 function openMap(place) {
-  closeBulletin(); closeModel(); closeStudio();
+  closeBulletin(); closeModel(); closeStudio(); closeHolo();
   document.body.classList.add("map-on");
   $$("#menubar [data-menu]").forEach(b => b.classList.toggle("on", b.dataset.menu === "map"));
   initMap().then(() => { setTimeout(() => map && map.invalidateSize(), 320); if (place) mapShow(place); });
@@ -957,7 +1012,7 @@ form.onsubmit = async e => {
   const r = await api.save_settings(readForm());
   info.settings = r.settings; info.ready = r.ready;
   if (r.about) { info.about = r.about; renderAbout(r.about); }
-  document.body.classList.toggle("no-transcript", !info.settings.show_transcript);
+  document.body.classList.toggle("no-transcript", !info.settings.show_transcript); holoUI(info.settings.holo_ui);
   if (r.chips) { chipList = r.chips; const c = r.chips.find(x => x.id === chipId); if (c) applyChip({ ...c }, r.chips); }
   loadWeather();
   $("#setupNotice").hidden = r.ready;
@@ -1315,6 +1370,7 @@ whenReady().then(async a => {
   renderAbout(info.about);
   applyChip(info.chip, info.chips);
   document.body.classList.toggle("no-transcript", !info.settings.show_transcript);
+  holoUI(info.settings.holo_ui);
   showFacts();
   setMic(info.mic);
   setState(info.awake ? (info.mic ? "listening" : "idle") : "sleeping");

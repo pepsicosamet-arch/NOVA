@@ -52,7 +52,7 @@ body:not([data-view=home]) .panels{display:block}
 body[data-view=news] .view[data-view=news],body[data-view=tools] .view[data-view=tools],body[data-view=ev] .view[data-view=ev],
 body[data-view=pc] .view[data-view=pc],body[data-view=tv] .view[data-view=tv],body[data-view=chips] .view[data-view=chips],
 body[data-view=settings] .view[data-view=settings],body[data-view=about] .view[data-view=about],
-body[data-view=camera] .view[data-view=camera],body[data-view=model] .view[data-view=model],body[data-view=studio] .view[data-view=studio]{display:block;animation:in .25s ease}
+body[data-view=camera] .view[data-view=camera],body[data-view=model] .view[data-view=model],body[data-view=studio] .view[data-view=studio],body[data-view=holo] .view[data-view=holo]{display:block;animation:in .25s ease}
 @keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 h2{font-size:22px;margin:8px 0 12px} h3{font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:var(--mut);margin:20px 0 10px;font-weight:600} h4{margin:16px 0 8px;font-size:13px;color:var(--mut);font-weight:600}
 
@@ -229,3 +229,13 @@ body.st-busy #stMsg{border-color:var(--acc)}
 .st-reply{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
 .st-reply small{display:block;color:var(--acc);font-weight:700;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;margin-bottom:4px}
 .st-fields h3{margin:10px 0 0;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+
+/* hologram */
+.holo-box{position:relative;height:58vh;border-radius:18px;overflow:hidden;background:#000;border:1px solid var(--line);margin-bottom:10px;touch-action:none}
+.holo-box canvas{display:block;width:100%;height:100%}
+.holo-color{position:relative}.holo-color input{position:absolute;inset:0;opacity:0}
+body.holo-full .top,body.holo-full .bottom,body.holo-full .view[data-view=holo]>:not(.holo-box){display:none!important}
+body.holo-full .holo-box{position:fixed;inset:0;height:auto;border:0;border-radius:0;z-index:100;margin:0}
+/* hologram arayüzü */
+body.holo-ui::after{content:"";position:fixed;inset:0;z-index:90;pointer-events:none;background:repeating-linear-gradient(to bottom,rgba(54,214,255,.06) 0 1px,transparent 1px 3px)}
+body.holo-ui .card,body.holo-ui .st-btn,body.holo-ui .top{box-shadow:0 0 0 1px rgba(54,214,255,.25),0 0 18px -6px rgba(54,214,255,.5)}
