@@ -151,7 +151,8 @@ function playNext() {
   }
   chunkEnded();
 }
-/* Çip ses efektleri: "ai" (yapay zekâ tınısı), "soft" (parlak), "dark" (metalik, karanlık) */
+/* Çip ses efektleri: "ai" (yapay zekâ tınısı), "soft" (parlak), "dark" (metalik, karanlık),
+   "warm" (yumuşak, hafif yankılı), "retro" (8-bit oyun konsolu) */
 function connectFx(ctx, src, fx) {
   if (!fx || fx === "none") { src.connect(analyser); return; }
   const out = ctx.createGain(); out.connect(analyser);
@@ -181,6 +182,18 @@ function connectFx(ctx, src, fx) {
     lp.connect(ring); ring.connect(out);                // metalik titreşim
     delay(22, .3, lp); delay(47, .18, lp);
     src.addEventListener("ended", () => { try { osc.stop(); } catch (e) {} });
+  } else if (fx === "warm") {
+    const ls = ctx.createBiquadFilter(); ls.type = "lowshelf"; ls.frequency.value = 220; ls.gain.value = 3;
+    const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 5200;
+    src.connect(ls); ls.connect(lp); lp.connect(dry); dry.connect(out);
+    delay(38, .2, lp); delay(76, .11, lp);             // yumuşak oda yankısı
+  } else if (fx === "retro") {
+    const ws = ctx.createWaveShaper(); const curve = new Float32Array(2048);
+    for (let i = 0; i < 2048; i++) { const x = i / 1024 - 1; curve[i] = Math.round(x * 10) / 10; }
+    ws.curve = curve;                                   // bit kırpma: oyun konsolu tınısı
+    const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 1700; bp.Q.value = .55;
+    src.connect(ws); ws.connect(bp); bp.connect(dry); dry.connect(out);
+    delay(16, .18, bp);
   } else { src.connect(analyser); }
 }
 function readOutLevel() {
@@ -746,7 +759,7 @@ function renderTv(list) {
 
 /* ---------- çipler ---------- */
 let chipId = "nova", chipList = [];
-const CHIP_COLORS = { nova: "#5fe3ff", atlas: "#ffc35c", lyra: "#ff8ac0", kronos: "#ff4d4d" };
+const CHIP_COLORS = { nova: "#5fe3ff", atlas: "#ffc35c", lyra: "#ff8ac0", kronos: "#ff4d4d", vega: "#4dffc3", orion: "#9fc4ff", nebula: "#b98cff", pixel: "#b6ff3b" };
 function applyChip(chip, list) {
   if (!chip) return;
   chipId = chip.id; if (list) chipList = list;
@@ -1293,6 +1306,137 @@ const DRAW = {
     glow.addColorStop(0, hexA(acc, .3 * br)); glow.addColorStop(1, hexA(acc, 0));
     g.fillStyle = glow; g.beginPath(); g.arc(c, c, R * (1.6 + lv), 0, 6.283); g.fill();
     if (st === "thinking") { const a = t * 4; g.strokeStyle = hexA(acc, .95); g.lineWidth = 2.5; poly(3, R * 1.8, a, hexA(acc, .9), 2.5); }
+  },
+
+  /* VEGA — atom: üç yörünge, dönen elektronlar, titreşen çekirdek */
+  vega(g, c, R, t, lv, st, acc, br, mini) {
+    const sp = st === "sleeping" ? .25 : 1, fast = st === "thinking" ? 2.4 : 1;
+    const glow = g.createRadialGradient(c, c, 0, c, c, R * (1.9 + lv));
+    glow.addColorStop(0, hexA(acc, .28 * br)); glow.addColorStop(1, hexA(acc, 0));
+    g.fillStyle = glow; g.beginPath(); g.arc(c, c, R * (1.9 + lv), 0, 6.283); g.fill();
+    const rx = R * (1.75 + lv * .18), ry = R * (.55 + lv * .06);
+    for (let k = 0; k < 3; k++) {
+      const rot = k * Math.PI / 3 + t * .06 * sp;
+      g.strokeStyle = hexA(acc, .5 * br); g.lineWidth = mini ? 1 : 1.4;
+      g.beginPath(); g.ellipse(c, c, rx, ry, rot, 0, 6.283); g.stroke();
+      const cr = Math.cos(rot), sr = Math.sin(rot);
+      for (let tr = 6; tr >= 0; tr--) {                     // elektron ve izi
+        const a = (t - tr * .045) * (1.5 + k * .45) * sp * fast + k * 2.1;
+        const x = Math.cos(a) * rx, y = Math.sin(a) * ry;
+        const ex = c + x * cr - y * sr, ey = c + x * sr + y * cr;
+        g.fillStyle = tr ? hexA(acc, (1 - tr / 7) * .45 * br) : `rgba(255,255,255,${.95 * br})`;
+        g.beginPath(); g.arc(ex, ey, R * (tr ? .045 : .075) * (1 + lv * .4), 0, 6.283); g.fill();
+      }
+    }
+    const nr = R * (.42 + lv * .14);
+    for (let i = 0; i < 7; i++) {                            // çekirdek: proton/nötron kümesi
+      const a = i / 7 * 6.283 + t * .4 * sp, d = i ? nr * .5 : 0;
+      const jx = (seeds[i] - .5) * lv * R * .18, jy = (seeds[i + 7] - .5) * lv * R * .18;
+      const x = c + Math.cos(a) * d + jx, y = c + Math.sin(a) * d + jy, r = nr * .48;
+      const b = g.createRadialGradient(x - r * .3, y - r * .3, r * .1, x, y, r);
+      b.addColorStop(0, `rgba(255,255,255,${.95 * br})`); b.addColorStop(1, hexA(acc, (i % 2 ? .75 : .5) * br));
+      g.fillStyle = b; g.beginPath(); g.arc(x, y, r, 0, 6.283); g.fill();
+    }
+  },
+
+  /* ORION — radar: dönen tarama, hedef noktaları, artı işareti */
+  orion(g, c, R, t, lv, st, acc, br, mini) {
+    const sp = st === "sleeping" ? .2 : 1, Rr = R * 2.1;
+    g.lineWidth = 1;
+    for (let k = 1; k <= 4; k++) { g.strokeStyle = hexA(acc, (k === 4 ? .5 : .2) * br); g.beginPath(); g.arc(c, c, Rr * k / 4, 0, 6.283); g.stroke(); }
+    g.strokeStyle = hexA(acc, .18 * br);
+    g.beginPath(); g.moveTo(c - Rr, c); g.lineTo(c + Rr, c); g.moveTo(c, c - Rr); g.lineTo(c, c + Rr); g.stroke();
+    if (!mini) for (let i = 0; i < 60; i++) {
+      const a = i / 60 * 6.283, l = i % 5 ? 5 : 11;
+      g.strokeStyle = hexA(acc, (i % 5 ? .25 : .55) * br); g.beginPath();
+      g.moveTo(c + Math.cos(a) * Rr, c + Math.sin(a) * Rr); g.lineTo(c + Math.cos(a) * (Rr + l), c + Math.sin(a) * (Rr + l)); g.stroke();
+    }
+    const sweep = t * (st === "thinking" ? 3.2 : 1.3) * sp;
+    for (let i = 0; i < 28; i++) {                            // tarama ışını (iz bırakan dilim)
+      const a0 = sweep - i * .035;
+      g.fillStyle = hexA(acc, (1 - i / 28) * .32 * br);
+      g.beginPath(); g.moveTo(c, c); g.arc(c, c, Rr, a0 - .035, a0); g.closePath(); g.fill();
+    }
+    g.strokeStyle = hexA(acc, .95 * br); g.lineWidth = 2;
+    g.beginPath(); g.moveTo(c, c); g.lineTo(c + Math.cos(sweep) * Rr, c + Math.sin(sweep) * Rr); g.stroke();
+    for (let i = 0; i < 6; i++) {                             // hedefler: ışın geçince parlar
+      const a = seeds[i * 3] * 6.283, d = Rr * (.3 + seeds[i * 3 + 1] * .62);
+      let diff = ((sweep - a) % 6.283 + 6.283) % 6.283;
+      const f = Math.max(0, 1 - diff / 2.5);
+      g.fillStyle = hexA(acc, (.12 + f * .88) * br);
+      g.beginPath(); g.arc(c + Math.cos(a) * d, c + Math.sin(a) * d, R * (.05 + f * .05), 0, 6.283); g.fill();
+    }
+    const n = mini ? 32 : 64;                                 // ses halkası
+    for (let i = 0; i < n; i++) {
+      const a = i / n * 6.283, h = R * (.05 + lv * .35 * (.5 + .5 * Math.sin(i * 2.3 + t * 7)));
+      g.strokeStyle = hexA(acc, .3 + lv * .6); g.lineWidth = mini ? 1.2 : 2;
+      g.beginPath(); g.moveTo(c + Math.cos(a) * (Rr + 14), c + Math.sin(a) * (Rr + 14));
+      g.lineTo(c + Math.cos(a) * (Rr + 14 + h), c + Math.sin(a) * (Rr + 14 + h)); g.stroke();
+    }
+    const r = R * (.38 + lv * .14);                           // merkez: elmas
+    g.fillStyle = hexA(acc, .9 * br);
+    g.beginPath(); g.moveTo(c, c - r); g.lineTo(c + r, c); g.lineTo(c, c + r); g.lineTo(c - r, c); g.closePath(); g.fill();
+    g.strokeStyle = `rgba(255,255,255,${.8 * br})`; g.lineWidth = 1.5; g.beginPath(); g.arc(c, c, r * 1.45, 0, 6.283); g.stroke();
+  },
+
+  /* NEBULA — sarmal galaksi: yıldız tozu kolları ve parlak merkez */
+  nebula(g, c, R, t, lv, st, acc, br, mini) {
+    const sp = st === "sleeping" ? .25 : 1, fast = st === "thinking" ? 2.2 : 1;
+    const haze = g.createRadialGradient(c, c, 0, c, c, R * 2.5);
+    haze.addColorStop(0, hexA(acc, .32 * br)); haze.addColorStop(.5, hexA(acc, .08 * br)); haze.addColorStop(1, hexA(acc, 0));
+    g.fillStyle = haze; g.beginPath(); g.arc(c, c, R * 2.5, 0, 6.283); g.fill();
+    g.globalCompositeOperation = "lighter";
+    const N = mini ? 160 : 340;
+    for (let i = 0; i < N; i++) {
+      const s1 = seeds[i % RAYS], s2 = seeds[(i * 7) % RAYS], d = i / N;
+      const arm = i % 3, rr = R * (.18 + d * (2.05 + lv * .25));
+      const a = arm * 2.094 + d * 4.6 + t * .22 * sp * fast * (1.5 - d) + (s1 - .5) * .45;
+      const x = c + Math.cos(a) * rr + (s2 - .5) * R * .14, y = c + Math.sin(a) * rr * .82 + (s1 - .5) * R * .14;
+      const tw = .6 + .4 * Math.sin(t * 3 + i);
+      g.fillStyle = i % 5 ? hexA(acc, (1 - d * .7) * .9 * tw * br) : `rgba(255,255,255,${(1 - d * .7) * .95 * tw * br})`;
+      const sz = (mini ? 1.2 : 1.7) + (1 - d) * 2 + lv * 1.6;
+      g.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+    }
+    g.globalCompositeOperation = "source-over";
+    const r = R * (.5 + lv * .2);
+    const core = g.createRadialGradient(c, c, 0, c, c, r);
+    core.addColorStop(0, `rgba(255,255,255,${.95 * br})`); core.addColorStop(.4, hexA(acc, .7 * br)); core.addColorStop(1, hexA(acc, 0));
+    g.fillStyle = core; g.beginPath(); g.ellipse(c, c, r, r * .82, 0, 0, 6.283); g.fill();
+  },
+
+  /* PIXEL — 8-bit piksel yüz: kare parçacıklar, göz kırpan gözler, piksel ekolayzır */
+  pixel(g, c, R, t, lv, st, acc, br, mini) {
+    const s = Math.max(2, Math.round(R * (mini ? .2 : .14)));
+    const r0 = R * (1.1 + lv * .25);
+    const n = Math.ceil(r0 / s) + 1;
+    for (let gy = -n; gy <= n; gy++) for (let gx = -n; gx <= n; gx++) {       // piksel küre
+      const x = gx * s, y = gy * s, d = Math.hypot(x + s / 2, y + s / 2);
+      if (d > r0) continue;
+      const fl = seeds[((gx + 40) * 7 + (gy + 40) * 13) % RAYS];
+      const on = .35 + .65 * (1 - d / r0) + (Math.sin(t * 5 + fl * 20) * .15 * (st === "thinking" ? 2 : 1));
+      g.fillStyle = hexA(acc, Math.max(.1, Math.min(1, on)) * br);
+      g.fillRect(Math.round(c + x) + 1, Math.round(c + y) + 1, s - 2, s - 2);
+    }
+    const blink = (t % 4.2) < .14 || st === "sleeping";                         // yüz (ızgaraya hizalı)
+    const cell = (gx, gy, w = 1, h = 1) => g.fillRect(Math.round(c + gx * s), Math.round(c + gy * s), w * s, h * s);
+    g.fillStyle = "rgba(3,8,2,.92)";
+    if (blink) { cell(-3, -1, 2, .5); cell(1, -1, 2, .5); }
+    else { cell(-3, -2, 2, 2); cell(1, -2, 2, 2); }
+    if (st === "speaking") cell(-2, 1, 4, 1 + Math.round(lv * 2));
+    else { cell(-3, 1); cell(2, 1); cell(-2, 2, 4, 1); }
+    const bars = mini ? 12 : 24;                                                // piksel ekolayzır
+    for (let i = 0; i < bars; i++) {
+      const a = i / bars * 6.283 + t * .15, k = 1 + Math.round(lv * 4 * (.5 + .5 * Math.sin(i * 1.9 + t * 8)));
+      for (let j = 0; j < k; j++) {
+        const rr = r0 + s * 1.2 + j * s * 1.1;
+        g.fillStyle = hexA(acc, (j === k - 1 ? .95 : .55) * br);
+        g.fillRect(Math.round(c + Math.cos(a) * rr - s / 2), Math.round(c + Math.sin(a) * rr - s / 2), s - 1, s - 1);
+      }
+    }
+    if (st === "thinking") for (let k = 0; k < 4; k++) {
+      const a = t * 3 + k * 1.571, rr = r0 + s * 7;
+      g.fillStyle = hexA(acc, .95); g.fillRect(Math.round(c + Math.cos(a) * rr), Math.round(c + Math.sin(a) * rr), s, s);
+    }
   },
 };
 function glowAndOrb(g, c, R, lv, acc, br, sleeping) {

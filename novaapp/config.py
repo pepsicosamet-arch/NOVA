@@ -35,13 +35,17 @@ DEFAULTS = {
     "wake_words": "nova, uyan",
     "auto_update": True,
     "update_repo": "pepsicosamet-arch/nova",
-    # Çipler (kişilikler): nova | atlas | lyra | kronos
+    # Çipler (kişilikler): nova | atlas | lyra | kronos | vega | orion | nebula | pixel
     "chip": "nova",
     "chip_voice": True,                # çipin kendi sesini ve ses efektini kullan
     "chip_name_nova": "",
     "chip_name_atlas": "",
     "chip_name_lyra": "",
     "chip_name_kronos": "",
+    "chip_name_vega": "",
+    "chip_name_orion": "",
+    "chip_name_nebula": "",
+    "chip_name_pixel": "",
     # Mesajlaşma ve paylaşım
     "contacts": "",                    # her satır: Ad = telefon = @telegram
     "msg_confirm": False,              # göndermeden önce sesli onay iste

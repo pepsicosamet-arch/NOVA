@@ -25,6 +25,10 @@
 body[data-chip=atlas]{--listen:#ffc35c;--hear:#ffe28a;--think:#ff9548;--speak:#ffd98a;--sleep:#6e5c3c;--idle:#d8c39a;--glow:#1d1407}
 body[data-chip=lyra]{--listen:#ff8ac0;--hear:#ffb3d9;--think:#c58bff;--speak:#ffc2a8;--sleep:#6b4f63;--idle:#e2b3cc;--glow:#220f27}
 body[data-chip=kronos]{--listen:#ff4d4d;--hear:#ff7a5c;--think:#ff2e63;--speak:#ff6b3d;--sleep:#5a2c2c;--idle:#c98a8a;--glow:#200707}
+body[data-chip=vega]{--listen:#4dffc3;--hear:#9dffe0;--think:#4dd2ff;--speak:#7dffd6;--sleep:#2e5a4f;--idle:#a6dccd;--glow:#04170f}
+body[data-chip=orion]{--listen:#9fc4ff;--hear:#cfe0ff;--think:#6f8cff;--speak:#b8d2ff;--sleep:#3a4a66;--idle:#b5c2d8;--glow:#070d1c}
+body[data-chip=nebula]{--listen:#b98cff;--hear:#d9c2ff;--think:#ff8ce6;--speak:#c9a8ff;--sleep:#4b3a66;--idle:#c9bde0;--glow:#120a22}
+body[data-chip=pixel]{--listen:#b6ff3b;--hear:#dcff8c;--think:#3bffd8;--speak:#c9ff6b;--sleep:#4a5a2c;--idle:#cfe0a6;--glow:#0e1704}
 body[data-state=idle]{--acc:var(--idle)}
 body[data-state=listening]{--acc:var(--listen)}
 body[data-state=hearing]{--acc:var(--hear)}

@@ -25,6 +25,10 @@ Kurduktan sonra NOVA yeni sürümleri kendisi bulur. Üst çubukta **"Yeni sür�
   - **ATLAS:** Dönen tel kafes küre, altın rengi, sakin ve resmi uşak; derin ses ve yapay zekâ tınısı.
   - **LAYRA:** Ses dalgası çiçeği, pembe, neşeli; kadın sesi.
   - **KRONOS:** Kırık prizma ve keskin çokgenler, kırmızı, soğuk ve az konuşan; metalik ses.
+  - **VEGA:** Atom çekirdeği, dönen elektronlar, nane yeşili; sabırlı, bilge öğretmen.
+  - **ORION:** Radar taraması ve hedef noktaları, buz mavisi; disiplinli görev komutanı, "komutanım" der.
+  - **NEBULA:** Sarmal galaksi ve yıldız tozu, mor; sakin, şefkatli rehber; yumuşak, yankılı ses.
+  - **PIXEL:** 8-bit piksel yüz, göz kırpar, neon yeşil; esprili oyuncu dostu; oyun konsolu tınısı.
 - Sesle değiştirilebilir: "ATLAS'a geç", "LAYRA moduna geç". Adlar Ayarlar → Çipler'den değiştirilebilir.
 
 **Mesajlaşma ve paylaşım** (Mesaj sekmesi)
@@ -178,7 +182,7 @@ Ayarlar, takvim ve kayıtlar `%APPDATA%\NOVA\` klasöründe tutulur. API anahtar
 `android/` klasöründe. Her sürümde GitHub Actions, Windows kurulumunun yanına `NOVA-x.y.z-Android.apk` dosyasını da ekler.
 
 - Telefonda dikey, tablette yan yana (çekirdek solda, paneller sağda) çalışır.
-- Türkçe konuşma tanıma ve sesli yanıt; NOVA, ATLAS, LAYRA ve KRONOS çipleri.
+- Türkçe konuşma tanıma ve sesli yanıt; NOVA, ATLAS, LAYRA, KRONOS, VEGA, ORION, NEBULA ve PIXEL çipleri.
 - Gemini ile sohbet, YouTube/Spotify müzik, haberler, hava, döviz, deprem, namaz vakti, zamanlayıcı, not ve canlı TV.
 - WhatsApp/Telegram'a mesaj hazırlama; Şımart robot süpürge kontrolü.
 - Bilgisayardaki NOVA'ya QR ile bağlanır. Bağlıyken mesajlar ve süpürge komutları bilgisayar üzerinden otomatik çalışır.
